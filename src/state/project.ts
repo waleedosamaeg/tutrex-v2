@@ -62,10 +62,19 @@ export function openProject(startDir: string = process.cwd(), opts: { recover?: 
   const manifest = readManifest(projectDir);
   const project = (manifest.project as Record<string, unknown> | undefined) ?? {};
   let store: Store;
+  const dbPathBefore = path.join(tutrexDir(projectDir), "coordination", "coordination.db");
+  const dbExisted = fs.existsSync(dbPathBefore);
+  const snapshotPath = path.join(tutrexDir(projectDir), "state", "project-state.json");
   try {
     store = new Store(projectDir).open();
     const integrity = store.integrityCheck();
     if (integrity !== "ok") throw new TutrexError(`coordination database integrity check failed: ${integrity}`, "E_CORRUPT");
+    if (!dbExisted && fs.existsSync(snapshotPath)) {
+      // A brand-new empty DB opens cleanly, which would silently discard the
+      // snapshot's history. Rebuild from the snapshot instead.
+      store.close();
+      store = recoverStore(projectDir, new Error("coordination database missing; rebuilt from snapshot"));
+    }
   } catch (e) {
     if (opts.recover === false) throw e;
     store = recoverStore(projectDir, e);
@@ -118,18 +127,41 @@ function rebuildFromSnapshot(store: Store, snap: Record<string, unknown>): void 
     for (const [kind, data] of Object.entries(docs)) store.putDoc(kind, data);
     if (snap.scope) store.putDoc("scope", snap.scope);
   });
-  // Recreate tasks/findings outside a wrapping transaction (createTask/upsert manage their own).
+  // Recreate sessions/tasks/findings faithfully (statuses and owners preserved).
+  const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []);
+  const sessions = Array.isArray(snap.sessions) ? (snap.sessions as Array<Record<string, unknown>>) : [];
+  for (const s of sessions) {
+    store.restoreSession({
+      sessionId: String(s.sessionId), projectId: String(snap.projectId ?? "unknown"),
+      title: typeof s.title === "string" ? s.title : null,
+      agent: typeof s.agent === "string" ? s.agent : null,
+      role: typeof s.role === "string" ? s.role : null,
+      taskId: typeof s.taskId === "string" ? s.taskId : null,
+      status: typeof s.status === "string" ? s.status : "idle",
+      assets: strArr(s.assets),
+      learningMode: typeof s.learningMode === "boolean" ? s.learningMode : null,
+      createdAt: typeof s.createdAt === "string" ? s.createdAt : new Date().toISOString(),
+      lastHeartbeat: typeof s.lastHeartbeat === "string" ? s.lastHeartbeat : new Date().toISOString(),
+      lastSyncAt: typeof s.lastSyncAt === "string" ? s.lastSyncAt : null,
+    });
+  }
   const tasks = Array.isArray(snap.tasks) ? (snap.tasks as Array<Record<string, unknown>>) : [];
   for (const t of tasks) {
-    try {
-      store.createTask({
-        taskId: String(t.taskId), objective: String(t.objective ?? ""),
-        phase: typeof t.phase === "string" ? t.phase : undefined,
-        assets: Array.isArray(t.assets) ? (t.assets as string[]) : [],
-        expectedOutputs: Array.isArray(t.expectedOutputs) ? (t.expectedOutputs as string[]) : [],
-        conflictClass: typeof t.conflictClass === "string" ? t.conflictClass : "none",
-      });
-    } catch { /* already exists */ }
+    store.restoreTask({
+      taskId: String(t.taskId), objective: String(t.objective ?? ""),
+      sessionId: typeof t.sessionId === "string" ? t.sessionId : null,
+      status: typeof t.status === "string" ? t.status : "pending",
+      phase: typeof t.phase === "string" ? t.phase : null,
+      assets: strArr(t.assets), prerequisites: strArr(t.prerequisites),
+      dependencies: strArr(t.dependencies), approvals: strArr(t.approvals),
+      expectedOutputs: strArr(t.expectedOutputs), resources: strArr(t.resources),
+      conflictClass: typeof t.conflictClass === "string" ? t.conflictClass : "none",
+      completionCriteria: typeof t.completionCriteria === "string" ? t.completionCriteria : null,
+      learningMode: typeof t.learningMode === "boolean" ? t.learningMode : null,
+      artifacts: strArr(t.artifacts),
+      createdAt: typeof t.createdAt === "string" ? t.createdAt : new Date().toISOString(),
+      updatedAt: typeof t.updatedAt === "string" ? t.updatedAt : new Date().toISOString(),
+    });
   }
   const findings = Array.isArray(snap.findings) ? (snap.findings as Array<Record<string, unknown>>) : [];
   for (const f of findings) store.upsertFinding(f);

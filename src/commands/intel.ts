@@ -134,6 +134,7 @@ export function cmdFindingsValidate(ctx: CmdCtx): void {
       p.store.recordEvent("FindingUpdated", { findingId: id, status: "validated", gateScore: gate.score });
     }
     const data = { findingId: id, gate, scorecard };
+    if (!gate.passed) process.exitCode = 1;
     if (ctx.json) { print(ctx, "", data); return; }
     console.log(`Finding ${id} evidence gate: ${gate.passed ? "PASSED" : "FAILED"} (score ${gate.score}/100)`);
     for (const c of gate.checks) console.log(`- ${c.ok ? "[ok]" : "[missing]"} ${c.name}: ${c.detail}`);

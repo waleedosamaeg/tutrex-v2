@@ -61,7 +61,9 @@ export function findExecutable(
   if (hasSep) {
     candidates.push(name);
   } else {
-    const pathVar = env.PATH || "";
+    // Windows exposes the path list as "Path"; Node's process.env aliases it,
+    // but plain-object envs (and some harnesses) may only carry one casing.
+    const pathVar = env.PATH || (env as NodeJS.ProcessEnv).Path || "";
     for (const dir of pathVar.split(path.delimiter)) {
       if (!dir) continue;
       for (const ext of exts) candidates.push(path.join(dir, name + ext));

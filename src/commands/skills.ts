@@ -232,7 +232,9 @@ export function cmdSkillsTest(ctx: CmdCtx): void {
 
 export function cmdSkillsDiff(ctx: CmdCtx): void {
   const id = requireArg(ctx, 0, "skill id");
-  const fromDir = path.resolve(requireArg(ctx, 1, "--from <new version dir>") ?? opt(ctx, "from") ?? "");
+  const fromRaw = opt(ctx, "from") ?? ctx.args[1];
+  if (!fromRaw) throw new TutrexError("skills diff requires --from <new version dir>", "E_USAGE", EXIT.USAGE);
+  const fromDir = path.resolve(fromRaw);
   const projectDir = projectOrThrow();
   const currentDir = path.join(projectDir, ".opencode", "skills", id);
   if (!fs.existsSync(path.join(currentDir, "SKILL.md"))) throw new TutrexError(`skill "${id}" is not installed in this project`, "E_NOT_FOUND");

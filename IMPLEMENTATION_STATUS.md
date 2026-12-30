@@ -42,8 +42,20 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
       in a temp dir with spaces + a path-like name (found & fixed YAML
       escaping and SQL placeholder bugs; conflict records now commit before
       throwing; locks migrated to composite PK for multi-holder shared locks).
-- [ ] Phase 4/5/6 — acceptance tests for state/scope/multi-session/tools/skills.
-      (in progress)
+- [x] Phase 4/5/6 — acceptance tests: **78/78 passing** (`npm test`), covering
+      CLI, platform (mocked Kali/WSL + real Windows), scope matching matrix,
+      init/re-init preservation, state/journal redaction + hash-chain tamper
+      detection, snapshot/DB recovery, multi-process sessions (parallel
+      registration/claims, duplicate assignment, exclusive conflicts persisted,
+      shared locks, expired-execution-lock reconciliation, stale sweep,
+      handoff, budgets, stop), tools approval lifecycle with a fixture binary,
+      skills lifecycle (create/import/validate/test/update/rollback/conflicts),
+      findings gate + reports, learning scopes/progress honesty, per-user
+      install/upgrade/rollback/uninstall, archive SHA-256 update, eval benchmarks,
+      and generated-workspace validation. Bugs found & fixed along the way:
+      YAML escaping on path-like names, SQL placeholder count, conflict-record
+      transaction rollback, locks composite PK (shared multi-holder) + migration,
+      Windows `Path`/`PATH` casing in executable lookup, empty-DB recovery trap.
 - [ ] Phase 7/8 — skill evolution acceptance + advanced intelligence acceptance.
 - [ ] Packaging — `scripts/package-release.mjs`, installer templates, CI +
       release workflows, local archive build + clean-runtime smoke test.

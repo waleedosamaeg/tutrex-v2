@@ -104,7 +104,7 @@ export function installFromStaged(stagedDir: string, opts: {
     }
     if (fs.existsSync(destVersion)) fs.rmSync(destVersion, { recursive: true, force: true });
     fs.mkdirSync(versionsDir, { recursive: true });
-    fs.renameSync(staging, destVersion);
+    moveTreeWithRetry(staging, destVersion);
   } catch (e) {
     fs.rmSync(staging, { recursive: true, force: true });
     throw e;
@@ -203,6 +203,26 @@ export function verifyArchiveChecksum(archivePath: string, checksumsFile?: strin
   if (expected !== wanted) {
     throw new TutrexError(`SHA-256 mismatch for ${base}: expected ${expected}, got ${wanted}. Refusing to install.`, "E_CHECKSUM");
   }
+}
+
+/**
+ * Move a staged tree into place. On Windows a just-copied node.exe can be
+ * briefly locked by antivirus/indexer scans, making rename fail with EPERM;
+ * retry briefly, then fall back to copy-then-delete.
+ */
+export function moveTreeWithRetry(src: string, dest: string): void {
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      fs.renameSync(src, dest);
+      return;
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== "EPERM" && code !== "EBUSY" && code !== "EACCES") throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+  copyTree(src, dest);
+  fs.rmSync(src, { recursive: true, force: true });
 }
 
 export function copyTree(src: string, dest: string): void {

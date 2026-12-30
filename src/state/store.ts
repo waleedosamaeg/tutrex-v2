@@ -122,7 +122,7 @@ const MIGRATIONS: string[] = [
     learning_mode INTEGER, artifacts TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS locks (
-    resource_key TEXT PRIMARY KEY, mode TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT,
+    resource_key TEXT NOT NULL, mode TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT,
     lock_kind TEXT NOT NULL DEFAULT 'state', acquired_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY(resource_key, session_id));
   CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE NOT NULL, type TEXT NOT NULL,
@@ -298,6 +298,39 @@ export class Store {
       this.recordEventTx("SessionRegistered", { agent: input.agent ?? null, role: input.role ?? null }, { sessionId: input.sessionId });
       return this.getSessionTx(input.sessionId)!;
     });
+  }
+
+  /** Restore a session row during snapshot recovery (no event recorded). */
+  restoreSession(input: {
+    sessionId: string; projectId: string; title?: string | null; agent?: string | null;
+    role?: string | null; taskId?: string | null; status: string; assets: string[];
+    learningMode?: boolean | null; createdAt: string; lastHeartbeat: string; lastSyncAt?: string | null;
+  }): void {
+    this.db.prepare(
+      "INSERT OR IGNORE INTO sessions(session_id,project_id,title,agent,role,task_id,status,assets,learning_mode,created_at,last_heartbeat,last_sync_at,owner_info) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)",
+    ).run(input.sessionId, input.projectId, input.title ?? null, input.agent ?? null, input.role ?? null,
+      input.taskId ?? null, input.status, JSON.stringify(input.assets),
+      input.learningMode === undefined || input.learningMode === null ? null : input.learningMode ? 1 : 0,
+      input.createdAt, input.lastHeartbeat, input.lastSyncAt ?? null);
+  }
+
+  /** Restore a task row during snapshot recovery, preserving status/owner. */
+  restoreTask(t: {
+    taskId: string; objective: string; sessionId?: string | null; status: string; phase?: string | null;
+    assets: string[]; prerequisites: string[]; dependencies: string[]; approvals: string[];
+    expectedOutputs: string[]; resources: string[]; conflictClass: string;
+    completionCriteria?: string | null; learningMode?: boolean | null; artifacts: string[];
+    createdAt: string; updatedAt: string;
+  }): void {
+    this.db.prepare(
+      `INSERT OR IGNORE INTO tasks(task_id,objective,session_id,status,phase,assets,prerequisites,dependencies,approvals,expected_outputs,resources,conflict_class,completion_criteria,learning_mode,artifacts,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    ).run(t.taskId, t.objective, t.sessionId ?? null, t.status, t.phase ?? null,
+      JSON.stringify(t.assets), JSON.stringify(t.prerequisites), JSON.stringify(t.dependencies),
+      JSON.stringify(t.approvals), JSON.stringify(t.expectedOutputs), JSON.stringify(t.resources),
+      t.conflictClass, t.completionCriteria ?? null,
+      t.learningMode === undefined || t.learningMode === null ? null : t.learningMode ? 1 : 0,
+      JSON.stringify(t.artifacts), t.createdAt, t.updatedAt);
   }
 
   getSessionTx(sessionId: string): SessionRow | null {

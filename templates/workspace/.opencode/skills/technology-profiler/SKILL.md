@@ -39,7 +39,7 @@ technology-driven hypothesis/coverage prioritization.
 ## Error handling
 
 - Fingerprint ambiguity → record multiple candidates with confidences.
-- Version unknown → record "unknown"; never invent versions for CVE matching.
+- Version unknown → record "unknown" (unverified); never invent versions for CVE matching.
 
 ## Safety and scope considerations
 
