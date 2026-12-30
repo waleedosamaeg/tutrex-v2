@@ -1,0 +1,5 @@
+{
+  "expectContains": ["explained", "independent", "evidence"],
+  "maxBytes": 16000,
+  "requiredName": "Knowledge Tracker"
+}

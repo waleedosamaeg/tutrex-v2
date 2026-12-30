@@ -1,0 +1,5 @@
+{
+  "expectContains": ["false positive", "suspected"],
+  "maxBytes": 16000,
+  "requiredName": "Scan Result Triage"
+}

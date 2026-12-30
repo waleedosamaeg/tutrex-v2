@@ -35,9 +35,15 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
       Verified locally: build clean; `doctor` correctly reports Restricted
       PowerShell policy and OpenCode 2.6.7; no SQLite warning leakage.
 - [ ] Phase 1 spike — Node SEA go/no-go (non-blocking; archive is primary).
-- [ ] Phase 2/3 — workspace templates (`templates/workspace/`), `tutrex init`,
-      agents/commands/skills content, plugin, AGENTS.md, compatibility file.
+- [x] Phase 2/3 — workspace templates (`templates/workspace/`): 4 agents,
+      19 commands, 13 skills (+ fixtures/references), journal plugin,
+      AGENTS.md, AGENT_COMPATIBILITY.md, opencode.jsonc (V2 schema),
+      scope/project/tool-registry seeds. `tutrex init` verified end-to-end
+      in a temp dir with spaces + a path-like name (found & fixed YAML
+      escaping and SQL placeholder bugs; conflict records now commit before
+      throwing; locks migrated to composite PK for multi-holder shared locks).
 - [ ] Phase 4/5/6 — acceptance tests for state/scope/multi-session/tools/skills.
+      (in progress)
 - [ ] Phase 7/8 — skill evolution acceptance + advanced intelligence acceptance.
 - [ ] Packaging — `scripts/package-release.mjs`, installer templates, CI +
       release workflows, local archive build + clean-runtime smoke test.

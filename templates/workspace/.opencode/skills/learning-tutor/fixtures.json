@@ -1,0 +1,5 @@
+{
+  "expectContains": ["Learning Mode", "journal"],
+  "maxBytes": 16000,
+  "requiredName": "Learning Tutor"
+}

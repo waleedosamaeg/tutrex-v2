@@ -1,0 +1,5 @@
+{
+  "expectContains": ["confirmed", "suspected"],
+  "maxBytes": 16000,
+  "requiredName": "Output Formatter"
+}

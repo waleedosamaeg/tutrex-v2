@@ -1,0 +1,5 @@
+{
+  "expectContains": ["evidence", "redact"],
+  "maxBytes": 16000,
+  "requiredName": "Evidence Manager"
+}

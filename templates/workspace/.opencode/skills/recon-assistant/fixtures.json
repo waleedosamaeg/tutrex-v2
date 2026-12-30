@@ -1,0 +1,6 @@
+{
+  "expectContains": ["## When to use", "passive", "pending"],
+  "expectNotContains": ["curl | sh"],
+  "maxBytes": 16000,
+  "requiredName": "Recon Assistant"
+}

@@ -123,7 +123,7 @@ const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS locks (
     resource_key TEXT PRIMARY KEY, mode TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT,
-    lock_kind TEXT NOT NULL DEFAULT 'state', acquired_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL, expires_at TEXT NOT NULL);
+    lock_kind TEXT NOT NULL DEFAULT 'state', acquired_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL, expires_at TEXT NOT NULL, PRIMARY KEY(resource_key, session_id));
   CREATE TABLE IF NOT EXISTS events (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT UNIQUE NOT NULL, type TEXT NOT NULL,
     session_id TEXT, task_id TEXT, payload TEXT NOT NULL, prev_hash TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -138,6 +138,16 @@ const MIGRATIONS: string[] = [
   CREATE TABLE IF NOT EXISTS findings (
     finding_id TEXT PRIMARY KEY, data TEXT NOT NULL, status TEXT NOT NULL, severity TEXT, asset TEXT,
     created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  `,
+  // v2: composite lock PK so multiple sessions can hold SHARED locks on one resource.
+  `
+  CREATE TABLE IF NOT EXISTS locks_new (
+    resource_key TEXT NOT NULL, mode TEXT NOT NULL, session_id TEXT NOT NULL, task_id TEXT,
+    lock_kind TEXT NOT NULL DEFAULT 'state', acquired_at TEXT NOT NULL, heartbeat_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL, PRIMARY KEY(resource_key, session_id));
+  INSERT OR IGNORE INTO locks_new SELECT * FROM locks;
+  DROP TABLE locks;
+  ALTER TABLE locks_new RENAME TO locks;
   `,
 ];
 
@@ -282,7 +292,7 @@ export class Store {
         return this.getSessionTx(input.sessionId)!;
       }
       this.db.prepare(
-        "INSERT INTO sessions(session_id,project_id,title,agent,role,task_id,status,assets,created_at,last_heartbeat,owner_info) VALUES(?,?,?,?,?,NULL,?,?,?,?,?,?)",
+        "INSERT INTO sessions(session_id,project_id,title,agent,role,task_id,status,assets,created_at,last_heartbeat,owner_info) VALUES(?,?,?,?,?,NULL,?,?,?,?,?)",
       ).run(input.sessionId, input.projectId, input.title ?? null, input.agent ?? null, input.role ?? null, "initializing",
         JSON.stringify(input.assets ?? []), now, now, input.ownerInfo ?? null);
       this.recordEventTx("SessionRegistered", { agent: input.agent ?? null, role: input.role ?? null }, { sessionId: input.sessionId });
@@ -391,7 +401,10 @@ export class Store {
    * detects conflicting active work on the same asset (exclusive class).
    */
   claimTask(taskId: string, sessionId: string): TaskRow {
-    return this.transaction(() => {
+    // Conflict records must COMMIT before the error is thrown, so the
+    // transaction returns a dummy value and the error fires after commit.
+    let pendingError: TutrexError | null = null;
+    const result = this.transaction(() => {
       const task = this.getTaskTx(taskId);
       if (!task) throw new TutrexError(`unknown task "${taskId}"`, "E_NOT_FOUND");
       const session = this.getSessionTx(sessionId);
@@ -421,10 +434,11 @@ export class Store {
               resources: overlap, severity: "high",
               suggestedResolution: "serialize: one session must complete or hand off its task first",
             });
-            throw new TutrexError(
+            pendingError = new TutrexError(
               `conflict ${conflictId}: asset(s) ${overlap.join(", ")} already under exclusive work by task "${o.task_id}"`,
               "E_CONFLICT", EXIT.CONFLICT,
             );
+            return task;
           }
         }
       }
@@ -435,6 +449,8 @@ export class Store {
       this.recordEventTx("TaskStarted", { assets: parseJson(task.assets, []) }, { sessionId, taskId });
       return this.getTaskTx(taskId)!;
     });
+    if (pendingError) throw pendingError;
+    return result;
   }
 
   setTaskStatus(taskId: string, status: TaskStatus, opts: { sessionId?: string; note?: string; artifacts?: string[] } = {}): TaskRow {
@@ -473,92 +489,107 @@ export class Store {
   // ---- locks / leases ------------------------------------------------------
   acquireLock(resourceKey: string, mode: "shared" | "exclusive", sessionId: string, opts: { taskId?: string; leaseMs?: number; kind?: string } = {}): LockRow {
     const leaseMs = opts.leaseMs ?? 5 * 60 * 1000;
-    return this.transaction(() => {
+    // Conflicts must commit before throwing (see claimTask).
+    let pendingError: TutrexError | null = null;
+    const result = this.transaction(() => {
       const now = new Date();
       const nowIsoStr = now.toISOString();
-      const existing = this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow | undefined;
-      if (existing) {
-        const expired = new Date(existing.expires_at).getTime() < now.getTime();
-        if (!expired) {
-          if (existing.session_id === sessionId) {
-            // renew own lock
-            const exp = new Date(now.getTime() + leaseMs).toISOString();
-            this.db.prepare("UPDATE locks SET heartbeat_at=?, expires_at=? WHERE resource_key=?").run(nowIsoStr, exp, resourceKey);
-            return this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow;
-          }
-          const compatible = existing.mode === "shared" && mode === "shared";
-          if (!compatible) {
-            const conflictId = this.createConflictTx({
-              sessions: [sessionId, existing.session_id], tasks: [opts.taskId, existing.task_id].filter(Boolean) as string[],
-              resources: [resourceKey], severity: "high",
-              suggestedResolution: "wait for the holder or coordinate a handoff; do not run conflicting work in parallel",
-            });
-            throw new TutrexError(`resource "${resourceKey}" is ${existing.mode}-locked by session "${existing.session_id}" (conflict ${conflictId})`, "E_CONFLICT", EXIT.CONFLICT);
-          }
-        } else if (existing.lock_kind === "execution" && existing.session_id !== sessionId) {
+      const rows = this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").all(resourceKey) as unknown as LockRow[];
+      const active: LockRow[] = [];
+      for (const row of rows) {
+        const expired = new Date(row.expires_at).getTime() < now.getTime();
+        if (!expired) { active.push(row); continue; }
+        if (row.lock_kind === "execution" && row.session_id !== sessionId) {
           // Expired execution lock: never blind-steal. Require reconciliation.
           const conflictId = this.createConflictTx({
-            sessions: [sessionId, existing.session_id], tasks: [opts.taskId, existing.task_id].filter(Boolean) as string[],
+            sessions: [sessionId, row.session_id], tasks: [opts.taskId, row.task_id].filter(Boolean) as string[],
             resources: [resourceKey], severity: "critical",
             suggestedResolution: "reconcile the prior operation's real status, then run `tutrex sessions locks reconcile <resource>`",
           });
           this.recordEventTx("ConflictDetected", { conflictId, resourceKey, reason: "expired execution lock" }, { sessionId, taskId: opts.taskId });
-          throw new TutrexError(
-            `resource "${resourceKey}" has an expired EXECUTION lock from session "${existing.session_id}" requiring reconciliation (conflict ${conflictId})`,
+          pendingError = new TutrexError(
+            `resource "${resourceKey}" has an expired EXECUTION lock from session "${row.session_id}" requiring reconciliation (conflict ${conflictId})`,
             "E_CONFLICT", EXIT.CONFLICT,
           );
-        } else {
-          this.db.prepare("DELETE FROM locks WHERE resource_key = ?").run(resourceKey);
-          this.recordEventTx("ResourceReleased", { resourceKey, reason: "expired lease reaped" }, { sessionId });
+          return row; // dummy; thrown after commit
         }
+        this.db.prepare("DELETE FROM locks WHERE resource_key = ? AND session_id = ?").run(resourceKey, row.session_id);
+        this.recordEventTx("ResourceReleased", { resourceKey, reason: "expired lease reaped", from: row.session_id }, { sessionId });
+      }
+      const own = active.find((r) => r.session_id === sessionId);
+      if (own) {
+        const exp = new Date(now.getTime() + leaseMs).toISOString();
+        this.db.prepare("UPDATE locks SET heartbeat_at=?, expires_at=? WHERE resource_key=? AND session_id=?").run(nowIsoStr, exp, resourceKey, sessionId);
+        return this.db.prepare("SELECT * FROM locks WHERE resource_key = ? AND session_id = ?").get(resourceKey, sessionId) as unknown as LockRow;
+      }
+      const blockedBy = active.find((r) => r.session_id !== sessionId && (mode === "exclusive" || r.mode === "exclusive"));
+      if (blockedBy) {
+        const conflictId = this.createConflictTx({
+          sessions: [sessionId, blockedBy.session_id], tasks: [opts.taskId, blockedBy.task_id].filter(Boolean) as string[],
+          resources: [resourceKey], severity: "high",
+          suggestedResolution: "wait for the holder or coordinate a handoff; do not run conflicting work in parallel",
+        });
+        pendingError = new TutrexError(`resource "${resourceKey}" is ${blockedBy.mode}-locked by session "${blockedBy.session_id}" (conflict ${conflictId})`, "E_CONFLICT", EXIT.CONFLICT);
+        return blockedBy; // dummy; thrown after commit
       }
       const expires = new Date(now.getTime() + leaseMs).toISOString();
       this.db.prepare(
         "INSERT INTO locks(resource_key,mode,session_id,task_id,lock_kind,acquired_at,heartbeat_at,expires_at) VALUES(?,?,?,?,?,?,?,?)",
       ).run(resourceKey, mode, sessionId, opts.taskId ?? null, opts.kind ?? "state", nowIsoStr, nowIsoStr, expires);
       this.recordEventTx("ResourceReserved", { resourceKey, mode, kind: opts.kind ?? "state", expiresAt: expires }, { sessionId, taskId: opts.taskId });
-      return this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow;
+      return this.db.prepare("SELECT * FROM locks WHERE resource_key = ? AND session_id = ?").get(resourceKey, sessionId) as unknown as LockRow;
     });
+    if (pendingError) throw pendingError;
+    return result;
   }
 
   renewLock(resourceKey: string, sessionId: string, leaseMs = 5 * 60 * 1000): LockRow {
-    const existing = this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow | undefined;
-    if (!existing) throw new TutrexError(`no lock on "${resourceKey}"`, "E_NOT_FOUND");
-    if (existing.session_id !== sessionId) throw new TutrexError(`lock on "${resourceKey}" is owned by another session`, "E_CONFLICT", EXIT.CONFLICT);
+    const existing = this.db.prepare("SELECT * FROM locks WHERE resource_key = ? AND session_id = ?").get(resourceKey, sessionId) as unknown as LockRow | undefined;
+    if (!existing) {
+      const any = this.db.prepare("SELECT session_id FROM locks WHERE resource_key = ?").get(resourceKey);
+      if (any) throw new TutrexError(`lock on "${resourceKey}" is owned by another session`, "E_CONFLICT", EXIT.CONFLICT);
+      throw new TutrexError(`no lock on "${resourceKey}" held by this session`, "E_NOT_FOUND");
+    }
     const now = new Date();
-    this.db.prepare("UPDATE locks SET heartbeat_at=?, expires_at=? WHERE resource_key=?")
-      .run(now.toISOString(), new Date(now.getTime() + leaseMs).toISOString(), resourceKey);
-    return this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow;
+    this.db.prepare("UPDATE locks SET heartbeat_at=?, expires_at=? WHERE resource_key=? AND session_id=?")
+      .run(now.toISOString(), new Date(now.getTime() + leaseMs).toISOString(), resourceKey, sessionId);
+    return this.db.prepare("SELECT * FROM locks WHERE resource_key = ? AND session_id = ?").get(resourceKey, sessionId) as unknown as LockRow;
   }
 
   releaseLock(resourceKey: string, sessionId: string): void {
     this.transaction(() => {
-      const existing = this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow | undefined;
-      if (!existing) throw new TutrexError(`no lock on "${resourceKey}"`, "E_NOT_FOUND");
-      if (existing.session_id !== sessionId) throw new TutrexError(`lock on "${resourceKey}" is owned by another session`, "E_CONFLICT", EXIT.CONFLICT);
-      this.db.prepare("DELETE FROM locks WHERE resource_key = ?").run(resourceKey);
+      const existing = this.db.prepare("SELECT * FROM locks WHERE resource_key = ? AND session_id = ?").get(resourceKey, sessionId) as unknown as LockRow | undefined;
+      if (!existing) {
+        const any = this.db.prepare("SELECT session_id FROM locks WHERE resource_key = ?").get(resourceKey);
+        if (any) throw new TutrexError(`lock on "${resourceKey}" is owned by another session`, "E_CONFLICT", EXIT.CONFLICT);
+        throw new TutrexError(`no lock on "${resourceKey}" held by this session`, "E_NOT_FOUND");
+      }
+      this.db.prepare("DELETE FROM locks WHERE resource_key = ? AND session_id = ?").run(resourceKey, sessionId);
       this.recordEventTx("ResourceReleased", { resourceKey }, { sessionId, taskId: existing.task_id ?? undefined });
     });
   }
 
-  /** Explicit reconciliation of an expired execution lock after human/agent review. */
+  /** Explicit reconciliation of expired execution locks after human/agent review. */
   reconcileLock(resourceKey: string, sessionId: string, note: string): void {
     this.transaction(() => {
-      const existing = this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").get(resourceKey) as unknown as LockRow | undefined;
-      if (!existing) throw new TutrexError(`no lock on "${resourceKey}"`, "E_NOT_FOUND");
-      if (new Date(existing.expires_at).getTime() >= Date.now()) {
-        throw new TutrexError(`lock on "${resourceKey}" is not expired; release it normally instead`, "E_CONFLICT", EXIT.CONFLICT);
+      const rows = this.db.prepare("SELECT * FROM locks WHERE resource_key = ?").all(resourceKey) as unknown as LockRow[];
+      const expiredExec = rows.filter((r) => r.lock_kind === "execution" && new Date(r.expires_at).getTime() < Date.now());
+      if (expiredExec.length === 0) {
+        if (rows.length === 0) throw new TutrexError(`no lock on "${resourceKey}"`, "E_NOT_FOUND");
+        throw new TutrexError(`no expired EXECUTION lock on "${resourceKey}"; release active/state locks normally instead`, "E_CONFLICT", EXIT.CONFLICT);
       }
-      if (existing.task_id) {
-        this.db.prepare("UPDATE tasks SET status='uncertain', updated_at=? WHERE task_id=?").run(nowIso(), existing.task_id);
+      for (const row of expiredExec) {
+        if (row.task_id) {
+          this.db.prepare("UPDATE tasks SET status='uncertain', updated_at=? WHERE task_id=?").run(nowIso(), row.task_id);
+        }
+        this.db.prepare("DELETE FROM locks WHERE resource_key = ? AND session_id = ?").run(resourceKey, row.session_id);
       }
-      this.db.prepare("DELETE FROM locks WHERE resource_key = ?").run(resourceKey);
       const open = this.db.prepare("SELECT conflict_id FROM conflicts WHERE status='open' AND resources LIKE ?").all(`%${resourceKey}%`) as Array<{ conflict_id: string }>;
       for (const c of open) {
         this.db.prepare("UPDATE conflicts SET status='resolved', resolution=?, resolved_at=? WHERE conflict_id=?")
           .run(`reconciled: ${redactSecrets(note)}`, nowIso(), c.conflict_id);
       }
-      this.recordEventTx("ConflictResolved", { resourceKey, note: redactSecrets(note) }, { sessionId, taskId: existing.task_id ?? undefined });
+      this.recordEventTx("ConflictResolved", { resourceKey, note: redactSecrets(note) }, { sessionId, taskId: expiredExec[0].task_id ?? undefined });
     });
   }
 

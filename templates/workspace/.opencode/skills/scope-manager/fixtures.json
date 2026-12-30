@@ -1,0 +1,6 @@
+{
+  "expectContains": ["## When to use", "## Workflow", "tutrex scope check", "Excluded rules always win"],
+  "expectNotContains": ["curl | sh"],
+  "maxBytes": 16000,
+  "requiredName": "Scope Manager"
+}

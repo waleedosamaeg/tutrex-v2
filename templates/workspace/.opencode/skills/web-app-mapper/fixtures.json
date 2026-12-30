@@ -1,0 +1,5 @@
+{
+  "expectContains": ["Application Map", "verified", "unresolvedQuestions"],
+  "maxBytes": 16000,
+  "requiredName": "Web App Mapper"
+}

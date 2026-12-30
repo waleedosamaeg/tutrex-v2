@@ -1,0 +1,5 @@
+{
+  "expectContains": ["confidence", "verified"],
+  "maxBytes": 16000,
+  "requiredName": "Technology Profiler"
+}

@@ -1,0 +1,5 @@
+{
+  "expectContains": ["evidence gate", "severity"],
+  "maxBytes": 16000,
+  "requiredName": "Security Finding Reviewer"
+}

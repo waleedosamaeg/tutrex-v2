@@ -1,0 +1,5 @@
+{
+  "expectContains": ["HTTP", "redact", "scope"],
+  "maxBytes": 16000,
+  "requiredName": "HTTP Traffic Analyzer"
+}

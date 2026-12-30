@@ -39,9 +39,14 @@ function walkTemplates(dir: string, base = dir, acc: string[] = []): string[] {
   return acc.sort();
 }
 
-function renderTemplate(text: string, vars: Record<string, string>): string {
+function renderTemplate(text: string, vars: Record<string, string>, relPath = ""): string {
   let out = text;
-  for (const [k, v] of Object.entries(vars)) out = out.split(`{{${k}}}`).join(v);
+  const isYaml = relPath.endsWith(".yaml") || relPath.endsWith(".yml");
+  for (const [k, v] of Object.entries(vars)) {
+    // Values landing inside double-quoted YAML strings must be escaped.
+    const value = isYaml ? v.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n") : v;
+    out = out.split(`{{${k}}}`).join(value);
+  }
   return out;
 }
 
@@ -66,7 +71,12 @@ export async function runInit(ctx: CmdCtx): Promise<void> {
     const ans = await askLine("Enable Learning Mode by default? (OFF recommended) [y/N]: ", "n");
     learning = /^y/i.test(ans);
   }
-  const projectName = nameArg.trim() || "TUTREX Project";
+  // A path-like argument ("…/my pentest", "C:\\…\\proj") names a directory;
+  // the display name is its final component.
+  const trimmedArg = nameArg.trim();
+  const projectName = /[\\/]/.test(trimmedArg)
+    ? path.basename(trimmedArg.replace(/[\\/]+$/, "")) || "TUTREX Project"
+    : trimmedArg || "TUTREX Project";
   const slug = slugify(projectName);
   const projectId = newId("prj");
 
@@ -106,7 +116,7 @@ export async function runInit(ctx: CmdCtx): Promise<void> {
   for (const rel of templateFiles) {
     const dest = path.join(targetDir, ...rel.split("/"));
     const raw = fs.readFileSync(path.join(tplDir, ...rel.split("/")), "utf8");
-    const content = renderTemplate(raw, vars);
+    const content = renderTemplate(raw, vars, rel);
     const isSeed = seedPrefixes.includes(rel);
     if (isSeed && fs.existsSync(dest)) {
       planned.push({ rel, dest, content, type: "seed", action: "keep-seed" });

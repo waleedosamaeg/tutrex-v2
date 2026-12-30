@@ -1,0 +1,6 @@
+{
+  "expectContains": ["## When to use", "completion criteria", "Mandatory"],
+  "expectNotContains": ["curl | sh"],
+  "maxBytes": 16000,
+  "requiredName": "Methodology Planner"
+}

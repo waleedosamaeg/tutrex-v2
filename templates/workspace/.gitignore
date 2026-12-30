@@ -1,0 +1,10 @@
+# Secrets and raw sensitive evidence never belong in version control.
+.env
+.env.*
+!.env.example
+.tutrex/evidence/raw/
+.tutrex/coordination/
+.tutrex/backups/
+*.pem
+*.key
+id_rsa*
