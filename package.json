@@ -1,0 +1,45 @@
+{
+  "name": "tutrex",
+  "version": "1.0.0",
+  "description": "TUTREX — AI-Powered Pentesting & Learning Workspace manager for OpenCode",
+  "type": "module",
+  "bin": {
+    "tutrex": "./dist/cli.js"
+  },
+  "main": "./dist/cli.js",
+  "files": [
+    "dist",
+    "templates",
+    "scripts/installer-templates",
+    "INSTALL_FOR_AGENT.md",
+    "runtime-pin.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "pretest": "npm run build",
+    "test": "node --test test/",
+    "start": "node dist/cli.js",
+    "package:release": "node scripts/package-release.mjs",
+    "smoke:release": "node scripts/smoke-release.mjs"
+  },
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "keywords": [
+    "penetration-testing",
+    "security",
+    "opencode",
+    "workspace",
+    "ai-agent",
+    "cli"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "typescript": "^5.7.3"
+  }
+}

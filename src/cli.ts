@@ -1,0 +1,365 @@
+#!/usr/bin/env node
+import { TutrexError, EXIT } from "./errors.js";
+import { parseArgv, type CmdCtx } from "./commands/common.js";
+import { tutrexVersion, runtimePin } from "./version.js";
+import { runDoctor } from "./commands/doctor.js";
+import { runInit } from "./commands/init.js";
+import {
+  cmdStatus, cmdCheckpoint, cmdResume, cmdPlanNext, cmdPlanSetPhase, cmdPlanShow,
+  cmdJournalAppend, cmdJournalTail, cmdDecisionsAppend, cmdDecisionsList,
+  cmdScopeValidate, cmdScopeShow, cmdScopeCheck, cmdScopeSetAuthorization, cmdScopeAddRemove,
+  cmdStateShow, cmdTasksCreate, cmdTasksList, cmdTasksShow, cmdTasksClaim, cmdTasksStatus, cmdTasksHandoff,
+  cmdSessionsRegister, cmdSessionsHeartbeat, cmdSessionsList, cmdSessionsInspect, cmdSessionsStatus,
+  cmdSessionsTasks, cmdSessionsSync, cmdSessionsConflicts, cmdSessionsLocks, cmdSessionsBudget,
+  cmdSessionsStop, cmdSessionsSweep,
+} from "./commands/state.js";
+import {
+  cmdFindingsCreate, cmdFindingsList, cmdFindingsShow, cmdFindingsUpdate, cmdFindingsValidate,
+  cmdHypothesesCreate, cmdHypothesesList, cmdHypothesesUpdate,
+  cmdAppmapShow, cmdAppmapUpdate, cmdAppmapAdd,
+  cmdCoverageList, cmdCoverageSet,
+  cmdKnowledgeList, cmdKnowledgeAdd, cmdKnowledgeVerify,
+  cmdLearningShow, cmdLearningSet, cmdLearningExplainLast, cmdLearningProgress,
+  cmdReportGenerate,
+} from "./commands/intel.js";
+import { cmdToolsList, cmdToolsCheck, cmdToolsInstall, cmdToolsRemove, cmdToolsVerify, cmdToolsAdd } from "./commands/tools.js";
+import {
+  cmdSkillsList, cmdSkillsSearch, cmdSkillsCreate, cmdSkillsImport, cmdSkillsAdd,
+  cmdSkillsValidate, cmdSkillsTest, cmdSkillsDiff, cmdSkillsUpdate, cmdSkillsRollback,
+} from "./commands/skills.js";
+import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
+
+const ROOT_HELP = `TUTREX ${tutrexVersion()} — AI-Powered Pentesting & Learning Workspace
+
+Usage:
+  tutrex <command> [options]
+  tutrex --version | --help
+
+Quick start:
+  tutrex init my-pentest-project [--learning]
+  cd my-pentest-project && opencode
+  tutrex doctor
+
+Commands:
+  init [name] [--dir <path>] [--objective <text>] [--learning|--no-learning] [--yes] [--force]
+      Create or safely update a TUTREX workspace. Never starts scans or installs tools.
+  doctor [--json]
+      Check platform, shell, Node runtime, OpenCode, package managers, workspace, installation.
+  status [--json]
+      Show verified project state (exports snapshot + CURRENT_STATUS.md).
+  checkpoint [--note <text>]
+      Persist a durable checkpoint (snapshot, journals, DB backup).
+  resume [--json]
+      Print the context-recovery bundle (scope, tasks, sessions, conflicts, next action).
+  version [--verbose] / --version
+      Print the TUTREX version (dev builds use dist/cli.js directly).
+
+Project intelligence:
+  plan next [--json]                 Recommended next action from real project state.
+  plan set-phase <phase>             Set the methodology phase.
+  plan show [--json]                 Methodology + next action.
+  journal append --type <T> --summary <text> [--task <id>] [--session <id>] [--tool <name>] [--target <ref>] [--artifact <ref>]
+  journal tail [--limit <n>] [--json]
+  decisions append --title <t> --rationale <r> | decisions list [--json]
+  state show [--json]                Snapshot summary.
+
+Scope & authorization:
+  scope validate [--json]            Validate .tutrex/scope.yaml.
+  scope show [--json]
+  scope check <target>               Exit 0 = authorized, 3 = not authorized.
+  scope set-authorization --status granted|pending|revoked [--declaration <text>] [--authorized-by <who>] [--reference <ref>]
+  scope add <authorized|excluded|pending> <target> [--type exact|subdomains|ip|cidr] [--note <text>]
+  scope remove <authorized|excluded|pending> <target>
+
+Tasks & multi-session coordination:
+  tasks create --id <id> --objective <text> [--phase <p>] [--asset <a,b>] [--depends-on <id,...>] [--completion-criteria <text>] [--conflict-class none|exclusive] [--session <id>]
+  tasks list [--status <s>] [--json] | tasks show <id>
+  tasks claim <id> --session <id>    (prevents duplicate assignment + exclusive asset conflicts)
+  tasks complete|fail|block|cancel|mark-uncertain <id> [--session <id>] [--note <text>] [--artifact <ref>]
+  tasks handoff <id> --from <session> --to <session>
+  sessions register [--session-id <id>] [--title <t>] [--agent <a>] [--role <r>] [--asset <a,b>]
+  sessions heartbeat <id> [--status <s>] [--task <id>]
+  sessions list [--json] | sessions inspect <id> | sessions status [--json] | sessions tasks [--json]
+  sessions sync [--session <id>]     Export snapshot + journals for all sessions.
+  sessions conflicts [--status open] [--resolve <id> --resolution <text>]
+  sessions locks list | acquire <resource> --session <id> [--mode shared|exclusive] [--task <id>] [--execution] [--lease-minutes <n>]
+  sessions locks renew|release <resource> --session <id>
+  sessions locks reconcile <resource> --session <id> --note <verification>
+  sessions budget set <key> <limit> | consume <key> <amount> | list [--json]
+  sessions stop [--reason <text>] [--clear]
+  sessions sweep [--ttl-minutes <n>]  Mark silent sessions needs-reconciliation (never auto-frees work).
+
+Tools (approval-gated; separate from installing TUTREX itself):
+  tools list [--json]
+  tools check [id] [--json]          Detect + verify registered tools.
+  tools install <id> [--method <id>] [--approve] [--sudo]
+  tools update <id> [--approve]      Only TUTREX-registered tools are updated (--force for user tools).
+  tools remove <id> [--approve]      Only TUTREX-registered tools are removed (--force with approval).
+  tools verify <id> [--json]
+  tools add <definition.yaml> [--force]
+
+Skills (shared library + per-project installs; user skills are never silently overwritten):
+  skills list [--global|--project] [--json]
+  skills search <query> [--json]
+  skills create <id> [--name <n>] [--description <d>] [--install]
+  skills import <dir> [--id <id>] [--force]
+  skills add <id> [--from <dir>] [--force]
+  skills validate [id|dir] [--json]
+  skills test [id|dir] [--json]
+  skills diff <id> --from <dir> [--json]
+  skills update <id> [--from <dir>] [--change <note>] [--stable] [--force]
+  skills rollback <id> [--to <version>]
+
+Application intelligence, findings, learning, reporting:
+  appmap show [--json] | appmap update --file <patch.json|-> | appmap add --section <s> --name <n> [--verified] [--evidence <refs>]
+  hypotheses create --id <id> --description <d> [--component <c>] [--property <p>] [--rationale <r>] [--confidence 0..1] [--impact 1..5] [--likelihood 1..5] [--cost 1..5] [--validation <text>] [--completion-criteria <text>] [--evidence <refs>] [--precondition <p>] [--approval <a>]
+  hypotheses list [--status <s>] [--json] | hypotheses update <id> --status <s> [--evidence <refs>] [--assessment <text>]
+  findings create --id <id> --title <t> --asset <a> [--description <d>] [--impact <i>] [--severity info|low|medium|high|critical] [--severity-rationale <r>] [--confidence 0..1] [--status suspected] [--evidence <refs>] [--reproduction <step>] [--remediation <r>] [--root-cause <r>] [--hypothesis <id>]
+  findings list [--status <s>] [--json] | findings show <id>
+  findings update <id> [--status <s>] [--evidence <refs>] [--reproduction <step>] [--retest-status <s>]
+  findings validate <id> [--promote] [--json]   Evidence gate + report-quality scorecard.
+  coverage list [--json] | coverage set <domain-id> --status <s> [--reason <r>] [--evidence <refs>] [--finding <id>] [--remaining-work <w>]
+  knowledge list [--json] | knowledge add --id <id> --title <t> --publisher <p> --url <u> [--topic <t>] [--trust <class>] [--version <v>] [--skill <ids>] | knowledge verify <id>
+  learning show [--session <id>] [--task <id>] [--json]
+  learning set --scope project|session|task --on|--off [<id>]
+  learning explain-last [--task <id>] [--no-record] [--json]   (alias: teach)
+  learning progress list [--json] | learning progress record --topic <t> --level explained|observed|practiced|independent [--evidence <ref>]
+  report generate --type technical|executive|remediation|retest|progress [--out <path>]
+
+Product installation & updates (per-user; never touches PATH without --approve):
+  update check --repo <owner/repo> [--json]
+  update apply --from-file <archive> [--checksums <SHA256SUMS>] [--approve]
+  update --rollback
+  install info [--json]
+  self-install --source <staged-dir> [--modify-path --approve]
+  uninstall --approve                Removes only the TUTREX install root (projects/skills preserved).
+
+Other:
+  opencode check | opencode install-guide
+  eval run [--json] [--out <file>]   Offline agent-quality benchmarks.
+  --help, -h                         This help.
+  --version, -v                      Version.
+
+Exit codes: 0 ok · 1 error · 2 usage · 3 scope denied · 4 conflict · 5 approval required/declined.
+Full documentation: docs/ in the repository (INSTALLATION.md, CLI_REFERENCE.md, PLATFORM_SUPPORT.md).
+`;
+
+const COMMANDS: Record<string, string> = {
+  init: "init",
+  doctor: "doctor",
+  status: "status",
+  checkpoint: "checkpoint",
+  resume: "resume",
+  version: "version",
+  plan: "plan",
+  journal: "journal",
+  decisions: "decisions",
+  state: "state",
+  scope: "scope",
+  tasks: "tasks",
+  sessions: "sessions",
+  tools: "tools",
+  skills: "skills",
+  appmap: "appmap",
+  hypotheses: "hypotheses",
+  findings: "findings",
+  coverage: "coverage",
+  knowledge: "knowledge",
+  learning: "learning",
+  report: "report",
+  update: "update",
+  install: "install",
+  uninstall: "uninstall",
+  selfinstall: "self-install",
+  "self-install": "self-install",
+  opencode: "opencode",
+  eval: "eval",
+  teach: "teach",
+};
+
+async function main(argv: string[]): Promise<number> {
+  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
+    if (argv.length === 0) console.log(ROOT_HELP);
+    else console.log(ROOT_HELP);
+    return EXIT.OK;
+  }
+  if (argv[0] === "--version" || argv[0] === "-v") {
+    const rest = parseArgv(argv.slice(1));
+    cmdVersion({ ...rest, json: argv.includes("--json") });
+    return EXIT.OK;
+  }
+  const commandKey = COMMANDS[argv[0].toLowerCase()];
+  if (!commandKey) {
+    throw new TutrexError(`unknown command "${argv[0]}". Run \`tutrex --help\`.`, "E_USAGE", EXIT.USAGE);
+  }
+  const rest = parseArgv(argv.slice(1));
+  const ctx: CmdCtx = rest;
+  const sub = (ctx.args[0] ?? "").toLowerCase();
+  const tail: CmdCtx = { ...ctx, args: ctx.args.slice(1) };
+
+  if (ctx.options.has("help") || argv.includes("-h") || argv.includes("--help")) {
+    console.log(ROOT_HELP);
+    return EXIT.OK;
+  }
+
+  switch (commandKey) {
+    case "init": await runInit(ctx); break;
+    case "doctor": runDoctor(ctx); break;
+    case "status": cmdStatus(ctx); break;
+    case "checkpoint": cmdCheckpoint(ctx); break;
+    case "resume": cmdResume(ctx); break;
+    case "version": cmdVersion(ctx); break;
+    case "eval": cmdEvalRun(ctx); break;
+    case "uninstall": cmdUninstall(ctx); break;
+    case "install": cmdInstallInfo(ctx); break;
+    case "self-install": await cmdSelfInstall(ctx); break;
+    case "update": await cmdUpdate(ctx); break;
+    case "opencode":
+      if (sub === "install-guide") cmdOpenCodeGuide(ctx);
+      else if (sub === "check" || sub === "") cmdOpenCodeCheck(ctx);
+      else throw new TutrexError(`unknown opencode subcommand "${sub}" (check|install-guide)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "plan":
+      if (sub === "next") cmdPlanNext(tail);
+      else if (sub === "set-phase") cmdPlanSetPhase(tail);
+      else if (sub === "show" || sub === "") cmdPlanShow(tail);
+      else throw new TutrexError(`unknown plan subcommand "${sub}" (next|set-phase|show)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "journal":
+      if (sub === "append") cmdJournalAppend(tail);
+      else if (sub === "tail" || sub === "") cmdJournalTail(tail);
+      else throw new TutrexError(`unknown journal subcommand "${sub}" (append|tail)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "decisions":
+      if (sub === "append") cmdDecisionsAppend(tail);
+      else if (sub === "list" || sub === "") cmdDecisionsList(tail);
+      else throw new TutrexError(`unknown decisions subcommand "${sub}" (append|list)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "state":
+      if (sub === "show" || sub === "") cmdStateShow(tail);
+      else throw new TutrexError(`unknown state subcommand "${sub}" (show)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "scope":
+      if (sub === "validate") cmdScopeValidate(tail);
+      else if (sub === "show") cmdScopeShow(tail);
+      else if (sub === "check") cmdScopeCheck(tail);
+      else if (sub === "set-authorization") cmdScopeSetAuthorization(tail);
+      else if (sub === "add") cmdScopeAddRemove(tail, "add");
+      else if (sub === "remove") cmdScopeAddRemove(tail, "remove");
+      else throw new TutrexError(`unknown scope subcommand "${sub}" (validate|show|check|set-authorization|add|remove)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "tasks":
+      if (sub === "create") cmdTasksCreate(tail);
+      else if (sub === "list" || sub === "") cmdTasksList(tail);
+      else if (sub === "show") cmdTasksShow(tail);
+      else if (sub === "claim" || sub === "start") cmdTasksClaim(tail);
+      else if (sub === "complete") cmdTasksStatus(tail, "completed");
+      else if (sub === "fail") cmdTasksStatus(tail, "failed");
+      else if (sub === "block") cmdTasksStatus(tail, "blocked");
+      else if (sub === "cancel") cmdTasksStatus(tail, "cancelled");
+      else if (sub === "mark-uncertain") cmdTasksStatus(tail, "uncertain");
+      else if (sub === "handoff") cmdTasksHandoff(tail);
+      else throw new TutrexError(`unknown tasks subcommand "${sub}"`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "sessions":
+      if (sub === "register") cmdSessionsRegister(tail);
+      else if (sub === "heartbeat") cmdSessionsHeartbeat(tail);
+      else if (sub === "list") cmdSessionsList(tail);
+      else if (sub === "inspect") cmdSessionsInspect(tail);
+      else if (sub === "status") cmdSessionsStatus(tail);
+      else if (sub === "tasks") cmdSessionsTasks(tail);
+      else if (sub === "sync") cmdSessionsSync(tail);
+      else if (sub === "conflicts") cmdSessionsConflicts(tail);
+      else if (sub === "locks") cmdSessionsLocks(tail);
+      else if (sub === "budget" || sub === "budgets") cmdSessionsBudget(tail);
+      else if (sub === "stop") cmdSessionsStop(tail);
+      else if (sub === "sweep") cmdSessionsSweep(tail);
+      else if (sub === "") cmdSessionsList(tail);
+      else throw new TutrexError(`unknown sessions subcommand "${sub}"`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "tools":
+      if (sub === "list" || sub === "") cmdToolsList(tail);
+      else if (sub === "check") cmdToolsCheck(tail);
+      else if (sub === "install") await cmdToolsInstall(tail, "install");
+      else if (sub === "update") await cmdToolsInstall(tail, "update");
+      else if (sub === "remove") await cmdToolsRemove(tail);
+      else if (sub === "verify") cmdToolsVerify(tail);
+      else if (sub === "add") cmdToolsAdd(tail);
+      else throw new TutrexError(`unknown tools subcommand "${sub}" (list|check|install|update|remove|verify|add)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "skills":
+      if (sub === "list" || sub === "") cmdSkillsList(tail);
+      else if (sub === "search") cmdSkillsSearch(tail);
+      else if (sub === "create") cmdSkillsCreate(tail);
+      else if (sub === "import") cmdSkillsImport(tail);
+      else if (sub === "add") cmdSkillsAdd(tail);
+      else if (sub === "validate") cmdSkillsValidate(tail);
+      else if (sub === "test") cmdSkillsTest(tail);
+      else if (sub === "diff") cmdSkillsDiff(tail);
+      else if (sub === "update") cmdSkillsUpdate(tail);
+      else if (sub === "rollback") cmdSkillsRollback(tail);
+      else throw new TutrexError(`unknown skills subcommand "${sub}"`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "appmap":
+      if (sub === "show" || sub === "") cmdAppmapShow(tail);
+      else if (sub === "update") cmdAppmapUpdate(tail);
+      else if (sub === "add") cmdAppmapAdd(tail);
+      else throw new TutrexError(`unknown appmap subcommand "${sub}" (show|update|add)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "hypotheses":
+      if (sub === "create") cmdHypothesesCreate(tail);
+      else if (sub === "list" || sub === "") cmdHypothesesList(tail);
+      else if (sub === "update") cmdHypothesesUpdate(tail);
+      else throw new TutrexError(`unknown hypotheses subcommand "${sub}" (create|list|update)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "findings":
+      if (sub === "create") cmdFindingsCreate(tail);
+      else if (sub === "list" || sub === "") cmdFindingsList(tail);
+      else if (sub === "show") cmdFindingsShow(tail);
+      else if (sub === "update") cmdFindingsUpdate(tail);
+      else if (sub === "validate") cmdFindingsValidate(tail);
+      else throw new TutrexError(`unknown findings subcommand "${sub}" (create|list|show|update|validate)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "coverage":
+      if (sub === "list" || sub === "") cmdCoverageList(tail);
+      else if (sub === "set") cmdCoverageSet(tail);
+      else throw new TutrexError(`unknown coverage subcommand "${sub}" (list|set)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "knowledge":
+      if (sub === "list" || sub === "") cmdKnowledgeList(tail);
+      else if (sub === "add") cmdKnowledgeAdd(tail);
+      else if (sub === "verify") cmdKnowledgeVerify(tail);
+      else throw new TutrexError(`unknown knowledge subcommand "${sub}" (list|add|verify)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "learning":
+    case "teach":
+      if (commandKey === "teach" || sub === "explain-last" || sub === "teach") cmdLearningExplainLast(tail);
+      else if (sub === "show") cmdLearningShow(tail);
+      else if (sub === "set") cmdLearningSet(tail);
+      else if (sub === "progress") cmdLearningProgress(tail);
+      else if (sub === "") cmdLearningShow(tail);
+      else throw new TutrexError(`unknown learning subcommand "${sub}" (show|set|explain-last|progress)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "report":
+      if (sub === "generate" || sub === "") cmdReportGenerate(tail);
+      else throw new TutrexError(`unknown report subcommand "${sub}" (generate)`, "E_USAGE", EXIT.USAGE);
+      break;
+    default:
+      throw new TutrexError(`unhandled command "${commandKey}"`, "E_USAGE", EXIT.USAGE);
+  }
+  return Number(process.exitCode ?? EXIT.OK);
+}
+
+main(process.argv.slice(2))
+  .then((code) => {
+    process.exitCode = code;
+  })
+  .catch((e: unknown) => {
+    if (e instanceof TutrexError) {
+      console.error(`tutrex: ${e.message}`);
+      process.exitCode = e.exitCode;
+    } else {
+      console.error(`tutrex: ${(e as Error)?.message ?? String(e)}`);
+      process.exitCode = EXIT.ERROR;
+    }
+  });

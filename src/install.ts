@@ -1,0 +1,271 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { spawnSync } from "node:child_process";
+import { TutrexError, nowIso } from "./errors.js";
+import { atomicWriteFile, sha256File, writeJsonFile } from "./atomic.js";
+import { installRoot, homeDir } from "./paths.js";
+import { runCaptureSync } from "./run.js";
+import { tutrexVersion } from "./version.js";
+
+export interface InstallationRecord {
+  productVersion: string;
+  runtimeVersion: string;
+  currentVersion: string;
+  previousVersion: string | null;
+  installRoot: string;
+  channel: string;
+  installedAt: string;
+  history: Array<{ version: string; at: string; event: string }>;
+}
+
+const MARKER = ".tutrex-install-root";
+
+export function launcherScript(installRootDir: string, version: string, platform: string = process.platform): { relPath: string; content: string } {
+  const versionDir = path.join(installRootDir, "versions", version);
+  if (platform === "win32") {
+    const content = [
+      "@echo off",
+      `set "TUTREX_VERSION_DIR=%~dp0..\\versions\\${version}"`,
+      `"%TUTREX_VERSION_DIR%\\runtime\\node.exe" "%TUTREX_VERSION_DIR%\\app\\dist\\cli.js" %*`,
+      "exit /b %ERRORLEVEL%",
+      "",
+    ].join("\r\n");
+    return { relPath: path.join("bin", "tutrex.cmd"), content };
+  }
+  const content = [
+    "#!/bin/sh",
+    `DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)`,
+    `exec "$DIR/../versions/${version}/runtime/node" "$DIR/../versions/${version}/app/dist/cli.js" "$@"`,
+    "",
+  ].join("\n");
+  void versionDir;
+  return { relPath: path.join("bin", "tutrex"), content };
+}
+
+export function readInstallationRecord(root: string = installRoot()): InstallationRecord | null {
+  const p = path.join(root, "installation.json");
+  if (!fs.existsSync(p)) return null;
+  return JSON.parse(fs.readFileSync(p, "utf8")) as InstallationRecord;
+}
+
+function writeLauncher(root: string, version: string, platform: string): void {
+  const { relPath, content } = launcherScript(root, version, platform);
+  const dest = path.join(root, relPath);
+  atomicWriteFile(dest, content);
+  if (platform !== "win32") {
+    try { fs.chmodSync(dest, 0o755); } catch { /* best effort */ }
+  }
+}
+
+/**
+ * Install a staged release directory (containing app/ and runtime/) into the
+ * per-user install root as versions/<version>, preserving any previous
+ * version for rollback. Refuses unsafe roots. Never modifies PATH.
+ */
+export function installFromStaged(stagedDir: string, opts: {
+  root?: string;
+  platform?: string;
+  runtimeVersion?: string;
+  channel?: string;
+} = {}): InstallationRecord {
+  const root = opts.root ?? installRoot();
+  const platform = opts.platform ?? process.platform;
+  const appDir = path.join(stagedDir, "app");
+  const runtimeDir = path.join(stagedDir, "runtime");
+  if (!fs.existsSync(path.join(appDir, "dist", "cli.js"))) {
+    throw new TutrexError(`staged directory "${stagedDir}" does not contain app/dist/cli.js — is this a TUTREX release archive?`, "E_VALIDATION");
+  }
+  const nodeExe = platform === "win32" ? path.join(runtimeDir, "node.exe") : path.join(runtimeDir, "node");
+  if (!fs.existsSync(nodeExe)) {
+    throw new TutrexError(`staged directory "${stagedDir}" is missing the bundled runtime (${path.basename(nodeExe)})`, "E_VALIDATION");
+  }
+  let version = tutrexVersion();
+  const versionFile = path.join(stagedDir, "VERSION");
+  if (fs.existsSync(versionFile)) {
+    const v = fs.readFileSync(versionFile, "utf8").trim();
+    if (v) version = v;
+  }
+  fs.mkdirSync(root, { recursive: true });
+  atomicWriteFile(path.join(root, MARKER), "tutrex-install-root\n");
+  const prev = readInstallationRecord(root);
+  const versionsDir = path.join(root, "versions");
+  const destVersion = path.join(versionsDir, version);
+  const staging = path.join(root, `.staging-${version}-${Date.now()}`);
+  try {
+    fs.mkdirSync(staging, { recursive: true });
+    copyTree(appDir, path.join(staging, "app"));
+    copyTree(runtimeDir, path.join(staging, "runtime"));
+    // Smoke-test the staged runtime before activating anything.
+    const smokeNode = platform === "win32" ? path.join(staging, "runtime", "node.exe") : path.join(staging, "runtime", "node");
+    const smokeCli = path.join(staging, "app", "dist", "cli.js");
+    const res = runCaptureSync(smokeNode, [smokeCli, "--version"], { timeoutMs: 15000 });
+    if (res.code !== 0 || !res.stdout.includes(version)) {
+      throw new TutrexError(`staged runtime failed its --version smoke test (exit ${res.code}): ${(res.stderr || res.stdout).trim().slice(0, 300)}`, "E_INSTALL");
+    }
+    if (fs.existsSync(destVersion)) fs.rmSync(destVersion, { recursive: true, force: true });
+    fs.mkdirSync(versionsDir, { recursive: true });
+    fs.renameSync(staging, destVersion);
+  } catch (e) {
+    fs.rmSync(staging, { recursive: true, force: true });
+    throw e;
+  }
+  writeLauncher(root, version, platform);
+  let runtimeVersion = opts.runtimeVersion ?? "bundled";
+  try {
+    const res = runCaptureSync(nodeExe, ["--version"], { timeoutMs: 8000 });
+    runtimeVersion = res.stdout.trim().replace(/^v/, "") || runtimeVersion;
+  } catch { /* keep label */ }
+  const record: InstallationRecord = {
+    productVersion: version,
+    runtimeVersion,
+    currentVersion: version,
+    previousVersion: prev && prev.currentVersion !== version ? prev.currentVersion : prev?.previousVersion ?? null,
+    installRoot: root,
+    channel: opts.channel ?? "release-archive",
+    installedAt: nowIso(),
+    history: [...(prev?.history ?? []), { version, at: nowIso(), event: "installed" }],
+  };
+  writeJsonFile(path.join(root, "installation.json"), record);
+  return record;
+}
+
+export function rollbackInstall(opts: { root?: string; platform?: string } = {}): InstallationRecord {
+  const root = opts.root ?? installRoot();
+  const platform = opts.platform ?? process.platform;
+  const record = readInstallationRecord(root);
+  if (!record?.previousVersion) throw new TutrexError("no previous version recorded for rollback", "E_NOT_FOUND");
+  const target = path.join(root, "versions", record.previousVersion);
+  if (!fs.existsSync(target)) throw new TutrexError(`previous version directory missing: ${target}`, "E_NOT_FOUND");
+  const previous = record.currentVersion;
+  writeLauncher(root, record.previousVersion, platform);
+  const updated: InstallationRecord = {
+    ...record,
+    currentVersion: record.previousVersion,
+    previousVersion: previous,
+    history: [...record.history, { version: record.previousVersion, at: nowIso(), event: "rollback" }],
+  };
+  writeJsonFile(path.join(root, "installation.json"), updated);
+  return updated;
+}
+
+export function uninstallInstall(opts: { root?: string; approve?: boolean } = {}): { removed: string[] } {
+  const root = opts.root ?? installRoot();
+  if (!opts.approve) throw new TutrexError("uninstall requires explicit approval (--approve). This removes only the TUTREX installation root; projects and the global Skills library are preserved.", "E_APPROVAL_REQUIRED", 5);
+  if (!fs.existsSync(path.join(root, MARKER))) {
+    throw new TutrexError(`refusing to uninstall: "${root}" has no ${MARKER} marker (not a TUTREX installation root)`, "E_VALIDATION");
+  }
+  const removed: string[] = [];
+  for (const child of ["bin", "versions", "installation.json", MARKER]) {
+    const p = path.join(root, child);
+    if (fs.existsSync(p)) {
+      fs.rmSync(p, { recursive: true, force: true });
+      removed.push(p);
+    }
+  }
+  return { removed };
+}
+
+/** Extract a release archive (tar/tar.gz/zip via the system tar). */
+export function extractArchive(archivePath: string, destDir: string): void {
+  fs.mkdirSync(destDir, { recursive: true });
+  // POSIX tar and Windows bsdtar both handle zip/gz via `tar -xf`.
+  const res = spawnSync("tar", ["-xf", archivePath, "-C", destDir], { encoding: "utf8", shell: false, timeout: 120000 });
+  if (res.status !== 0) {
+    throw new TutrexError(`failed to extract archive with system tar: ${(res.stderr ?? "").trim().slice(0, 400)}`, "E_INSTALL");
+  }
+}
+
+/** Locate app/+runtime/ inside an extracted archive (optionally nested one level). */
+export function findStagedRoot(extractedDir: string): string {
+  const direct = (d: string) => fs.existsSync(path.join(d, "app", "dist", "cli.js"));
+  if (direct(extractedDir)) return extractedDir;
+  for (const entry of fs.readdirSync(extractedDir, { withFileTypes: true })) {
+    if (entry.isDirectory() && direct(path.join(extractedDir, entry.name))) {
+      return path.join(extractedDir, entry.name);
+    }
+  }
+  throw new TutrexError(`extracted archive "${extractedDir}" does not contain a TUTREX app/dist/cli.js`, "E_VALIDATION");
+}
+
+export function verifyArchiveChecksum(archivePath: string, checksumsFile?: string): void {
+  const sumsPath = checksumsFile ?? path.join(path.dirname(archivePath), "SHA256SUMS");
+  if (!fs.existsSync(sumsPath)) {
+    // A checksum file is expected next to release artifacts; when updating from
+    // a local file without one, the caller must have approved knowingly.
+    throw new TutrexError(`checksum file not found (${sumsPath}); refusing to install an unverified archive`, "E_CHECKSUM");
+  }
+  const wanted = sha256File(archivePath);
+  const lines = fs.readFileSync(sumsPath, "utf8").split(/\r?\n/);
+  const base = path.basename(archivePath);
+  const line = lines.find((l) => l.includes(base));
+  if (!line) throw new TutrexError(`no checksum entry for ${base} in ${sumsPath}`, "E_CHECKSUM");
+  const expected = line.trim().split(/\s+/)[0].toLowerCase();
+  if (expected !== wanted) {
+    throw new TutrexError(`SHA-256 mismatch for ${base}: expected ${expected}, got ${wanted}. Refusing to install.`, "E_CHECKSUM");
+  }
+}
+
+export function copyTree(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, entry.name);
+    const d = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyTree(s, d);
+    else if (entry.isFile()) {
+      fs.copyFileSync(s, d);
+      if (process.platform !== "win32" && (entry.name === "node" || entry.name === "tutrex")) {
+        try { fs.chmodSync(d, 0o755); } catch { /* best effort */ }
+      }
+    }
+  }
+}
+
+/**
+ * PATH modification plan. Returns what WOULD change; actual modification only
+ * happens when approve=true. Unix: appends a marker block to the shell rc in
+ * the (possibly test-overridden) home dir. Windows: user PATH via powershell -Command.
+ */
+export function planUserPathChange(opts: { binDir: string; platform?: string; env?: NodeJS.ProcessEnv; home?: string; approve?: boolean; shellName?: string }): { modified: boolean; description: string; plan: string[] } {
+  const platform = opts.platform ?? process.platform;
+  const env = opts.env ?? process.env;
+  const home = opts.home ?? homeDir(env);
+  const plan: string[] = [];
+  let description = "";
+  if (platform === "win32") {
+    description = `Add ${opts.binDir} to the user PATH (HKCU Environment) via PowerShell SetEnvironmentVariable. No global/machine PATH change.`;
+    plan.push(`powershell -NoProfile -Command "[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';${opts.binDir.replace(/'/g, "''")}', 'User')"`);
+    if (opts.approve) {
+      const script = `[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path','User') + ';${opts.binDir.replace(/'/g, "''")}', 'User')`;
+      const res = runCaptureSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], { timeoutMs: 15000, env });
+      if (res.code !== 0) throw new TutrexError(`failed to update user PATH: ${(res.stderr ?? "").trim().slice(0, 300)}`, "E_INSTALL");
+      return { modified: true, description, plan };
+    }
+    return { modified: false, description, plan };
+  }
+  const shellName = (opts.shellName ?? (env.SHELL ? path.basename(env.SHELL) : "bash")).toLowerCase();
+  const rcName = shellName.includes("zsh") ? ".zshrc" : shellName.includes("fish") ? ".config/fish/config.fish" : ".bashrc";
+  const rcPath = path.join(home, rcName);
+  description = `Append a TUTREX bin export to ${rcPath} (backed up first).`;
+  plan.push(`append to ${rcPath}: export PATH="${opts.binDir}:$PATH"`);
+  if (opts.approve) {
+    if (fs.existsSync(rcPath)) {
+      const backup = `${rcPath}.tutrex-backup-${Date.now()}`;
+      fs.copyFileSync(rcPath, backup);
+    }
+    fs.mkdirSync(path.dirname(rcPath), { recursive: true });
+    const existing = fs.existsSync(rcPath) ? fs.readFileSync(rcPath, "utf8") : "";
+    if (!existing.includes(opts.binDir)) {
+      const block = `\n# TUTREX (added by tutrex installer)\nexport PATH="${opts.binDir}:$PATH"\n`;
+      atomicWriteFile(rcPath, existing + block);
+    }
+    return { modified: true, description, plan };
+  }
+  return { modified: false, description, plan };
+}
+
+export async function checkLatestRelease(repo: string): Promise<Record<string, unknown>> {
+  const url = `https://api.github.com/repos/${repo}/releases/latest`;
+  const res = await fetch(url, { headers: { "User-Agent": "tutrex", Accept: "application/vnd.github+json" } });
+  if (!res.ok) throw new TutrexError(`update check failed: HTTP ${res.status} from ${url}`, "E_NETWORK");
+  return (await res.json()) as Record<string, unknown>;
+}

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "bundledNodeVersion": "26.15.1",
+  "bundledNodeChannel": "LTS (Lithium)",
+  "minimumDevelopmentNode": "22.14.0",
+  "testedDevelopmentNode": "22.14.0",
+  "note": "Single authoritative runtime pin. Release archives bundle this version after upstream checksum verification. Development may use any Node >= minimumDevelopmentNode; CI must verify the bundled version before a platform is advertised."
+}

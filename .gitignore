@@ -1,0 +1,10 @@
+node_modules/
+dist/
+dist-release/
+coverage/
+*.log
+.tutrex/
+.env
+.env.*
+!.env.example
+.DS_Store

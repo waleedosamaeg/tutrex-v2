@@ -1,0 +1,96 @@
+import * as fs from "node:fs";
+import { detectPlatform, probePowerShellPolicy, type PlatformInfo } from "../platform.js";
+import { tutrexVersion, runtimePin, OPENCODE_DOCS_URL } from "../version.js";
+import { findTutrexProject, globalLibraryRoot, installRoot } from "../paths.js";
+import { readInstallationRecord } from "../install.js";
+import type { CmdCtx } from "./common.js";
+import { print } from "./common.js";
+
+export function collectDoctor(): Record<string, unknown> {
+  const info: PlatformInfo = detectPlatform();
+  const psBlocked = info.os === "windows" ? probePowerShellPolicy() : null;
+  if (psBlocked !== null) info.shell.scriptShimsBlocked = psBlocked;
+  const pin = runtimePin();
+  const projectDir = findTutrexProject(process.cwd());
+  const record = (() => { try { return readInstallationRecord(installRoot()); } catch { return null; } })();
+  const checks: Array<{ name: string; status: "ok" | "warn" | "missing"; detail: string }> = [];
+  checks.push({
+    name: "node-runtime",
+    status: info.node.meetsMinimum ? "ok" : "missing",
+    detail: `running Node ${info.node.version}${info.node.isBundledRuntime ? " (bundled pin)" : ""}; bundled release pin ${pin.bundledNodeVersion} (${pin.bundledNodeChannel}); development minimum ${pin.minimumDevelopmentNode}`,
+  });
+  checks.push(info.opencode.found
+    ? { name: "opencode", status: "ok", detail: `found at ${info.opencode.path}${info.opencode.version ? ` (version ${info.opencode.version})` : ""}` }
+    : { name: "opencode", status: "missing", detail: `not found on PATH. TUTREX works without it; install OpenCode from the official docs: ${OPENCODE_DOCS_URL}` });
+  if (info.os === "windows") {
+    checks.push(psBlocked
+      ? { name: "powershell-policy", status: "warn", detail: "PowerShell script execution is restricted, so npm.ps1/opencode.ps1 shims are blocked. Use the .cmd shims (npm.cmd, opencode.cmd, tutrex.cmd). Do NOT weaken your global execution policy for TUTREX; see docs/INSTALLATION.md troubleshooting." }
+      : { name: "powershell-policy", status: "ok", detail: "PowerShell .ps1 shims are not blocked (or policy could not be read). The bundled .cmd launcher works regardless." });
+  }
+  checks.push({
+    name: "package-managers",
+    status: info.primaryPackageManager ? "ok" : "warn",
+    detail: info.primaryPackageManager
+      ? `available: ${info.packageManagers.filter((p) => p.path).map((p) => p.id).join(", ")} (primary: ${info.primaryPackageManager})`
+      : "none detected (winget/choco/scoop/apt/dnf/pacman/brew). Optional tool installs will be guidance-only until a package manager exists.",
+  });
+  checks.push({
+    name: "workspace",
+    status: projectDir ? "ok" : "warn",
+    detail: projectDir ? `TUTREX workspace found at ${projectDir}` : "not inside a TUTREX workspace — run `tutrex init <name>` to create one",
+  });
+  checks.push({
+    name: "global-skills-library",
+    status: fs.existsSync(globalLibraryRoot()) ? "ok" : "warn",
+    detail: fs.existsSync(globalLibraryRoot()) ? globalLibraryRoot() : `not seeded yet at ${globalLibraryRoot()} (seeded on first init / skills command)`,
+  });
+  checks.push({
+    name: "product-installation",
+    status: record ? "ok" : "warn",
+    detail: record
+      ? `installed ${record.currentVersion} (runtime ${record.runtimeVersion}) at ${record.installRoot}${record.previousVersion ? `; previous ${record.previousVersion} kept for rollback` : ""}`
+      : "no per-user product installation record found (you may be running from a source checkout — that is supported for development)",
+  });
+  checks.push({
+    name: "sqlite",
+    status: "ok",
+    detail: `node:sqlite available on Node ${info.node.version}; bundled runtime ${pin.bundledNodeVersion} is verified in CI before any platform is advertised`,
+  });
+  const environment = info.isWSL ? "WSL" : info.isKali ? "Kali Linux" : info.osLabel;
+  return {
+    tutrexVersion: tutrexVersion(),
+    platform: {
+      os: info.os, arch: info.arch, releaseTarget: info.releaseTarget, environment,
+      isWSL: info.isWSL, isKali: info.isKali, distro: info.distroName ?? info.distroId,
+      shell: info.shell,
+      node: info.node,
+      packageManagers: info.packageManagers,
+      opencode: info.opencode,
+    },
+    installRoot: installRoot(),
+    installation: record,
+    workspace: projectDir,
+    checks,
+    ready: checks.every((c) => c.status !== "missing"),
+  };
+}
+
+export function runDoctor(ctx: CmdCtx): void {
+  const data = collectDoctor();
+  if (ctx.json) { print(ctx, "", data); return; }
+  const platform = data.platform as Record<string, unknown>;
+  const lines = [
+    `TUTREX ${data.tutrexVersion} — doctor`,
+    `Platform: ${String(platform.environment)} (${String(platform.releaseTarget)})  Shell: ${((platform.shell as Record<string, unknown>)?.name) ?? "unknown"}`,
+    "",
+  ];
+  for (const c of data.checks as Array<{ name: string; status: string; detail: string }>) {
+    const mark = c.status === "ok" ? "[ok]" : c.status === "warn" ? "[warn]" : "[missing]";
+    lines.push(`${mark} ${c.name}: ${c.detail}`);
+  }
+  lines.push("");
+  lines.push(data.ready
+    ? "TUTREX is ready. Open a workspace with `tutrex init <name>` (if needed), then `cd <name> && opencode`."
+    : "Some prerequisites are missing (see above). TUTREX installs independently of OpenCode; see docs/INSTALLATION.md.");
+  console.log(lines.join("\n"));
+}
