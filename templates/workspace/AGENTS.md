@@ -132,7 +132,7 @@ grants permissions and never marks the user proficient for Agent work.
 ## Commands available to the user
 
 `/status` `/next` `/checkpoint` `/resume` `/chains` `/context` `/start-recon`
-`/review-methodology` `/explain-last` `/teach` `/learning-on` `/learning-off`
+`/review-methodology` `/explain-last` `/teach` `/teach-back` `/study` `/learning-on` `/learning-off`
 `/sessions` `/session-status` `/project-tasks` `/handoff`
 `/improve-skill` `/find-skill` `/create-skill` `/review-skill` `/test-skill`
 

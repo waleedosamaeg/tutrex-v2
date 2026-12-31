@@ -2,6 +2,52 @@
 
 All notable changes to TUTREX are documented here.
 
+## [Unreleased]
+
+### Study Journey (`/study`)
+
+- New `tutrex study generate` renders a **self-contained educational HTML
+  file** from recorded project state only (journal, tasks, decisions,
+  hypotheses, findings + evidence-gate scorecards, coverage, AppMap, learning
+  progress): step-by-step timeline, computed SVG diagrams (coverage,
+  hypotheses, severity, phases), attack-chain flows, per-finding lessons, a
+  first-class clean-hunt section when nothing was confirmed, record-quality
+  score, and a self-graded quiz. Everything is secret-redacted and
+  HTML-escaped; no external assets (works offline). Language defaults to the
+  project output config (shipped default `ar-en-terms`, RTL-aware);
+  `--lang en|ar|mixed`, `--level`, `--task`, `--out`,
+  `--sanitize-for-sharing`, and `--json` are supported, with a `.manifest.json`
+  sidecar (source event seq, counts, HTML SHA-256).
+- The Agent authors the teaching layer: new bundled skill **`study-companion`**
+  + **`/study`** command read all recorded state, write a validated narrative
+  JSON (concepts with honest `recorded`/`background`/`example`/`recommendation`
+  labels, lessons, lab plan, many quiz questions with answer keys), and let the
+  deterministic renderer publish it — narrative can never change computed
+  counts or promote suspected findings. Deterministic questions are appended
+  automatically (unless `--no-quiz`), so the file still teaches without an
+  Agent narrative. Delivery records at most `explained` learning progress
+  (unless `--no-record`); see `docs/STUDY.md`.
+- **Adaptive Phase B:** `tutrex study context` returns one bounded pack for the
+  Agent (timeline, gate verdicts, chains, coverage gaps, AppMap, knowledge/
+  glossary refs, prioritized **learning queue**, quiz blueprint). The HTML now
+  renders AppMap summary (sensitive entries flagged, unresolved questions),
+  references, the learning queue, an optional `--compare <manifest>` growth
+  section, and gap-driven deterministic questions (exact missing gate items;
+  recorded validation plans). The quiz gained a **missed-questions export**
+  (paste back to the Agent to personalize the next study), the narrative
+  schema gained `misconceptions`, and `tutrex study flashcards` exports the
+  merged quiz + concept cards as Anki TSV for spaced repetition.
+- **Teach-back / oral exam (Phase C):** `tutrex study teachback start|grade`
+  generates an adaptive exam session from recorded state (keystone findings,
+  gate gaps, hypotheses, coverage gaps, decisions, narrative concepts, and a
+  counterexample prompt when a confirmed finding exists), each prompt carrying
+  `mustCover` rubric anchors, a `misconceptionTrap`, and `followUps`. New
+  bundled skill **`teach-back`** + **`/teach-back`** command run it
+  conversationally (one prompt at a time, anchors never revealed early,
+  counterexamples for solid answers, scaffolding after repeated misses);
+  grading validates ids/scores (0..3), refuses re-grading, and records honest
+  progress — `practiced`/`independent` only with a `demonstratedSummary`.
+
 ## [1.2.0] — 2026-12-31
 
 ### Finding Graph & Attack-Chain Intelligence

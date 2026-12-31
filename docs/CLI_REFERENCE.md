@@ -128,6 +128,11 @@ library availability) inside a workspace, library-only outside one.
 | `tutrex learning explain-last [--task <id>] [--no-record] [--json]` (alias `teach`) | Explain from journal records; records `explained` progress unless `--no-record`. |
 | `tutrex learning progress list [--json]` / `record --topic <t> --level explained\|observed\|practiced\|independent [--evidence <ref>] [--note <t>]` | Honest levels; practiced/independent require evidence. |
 | `tutrex report generate --type technical\|executive\|remediation\|retest\|progress [--out <path>] [--json]` | Writes redacted report under `.tutrex/reports/` (or `--out`). |
+| `tutrex study generate [--lang ar-en-terms\|ar\|en\|mixed] [--level beginner\|intermediate\|advanced\|expert] [--task <id>] [--narrative <file.json>] [--compare <manifest.json>] [--out <path>] [--no-quiz] [--sanitize-for-sharing] [--no-record] [--json]` | Single-file educational HTML journey from recorded state (timeline, computed diagrams, finding lessons or clean-hunt section, AppMap/references, priority learning queue, optional growth comparison, self-graded quiz with missed-export) + `.manifest.json` sidecar under `.tutrex/reports/study/`. Default language/level from output config (shipped default `ar-en-terms`). See `docs/STUDY.md`. |
+| `tutrex study context [--lang ...] [--level ...] [--task <id>] [--json]` | Bounded Agent pack: timeline/decisions/events, findings with gate verdicts, chains/keystones, coverage gaps, AppMap summary, learning queue, quiz blueprint angles. Start `/study` here. |
+| `tutrex study flashcards [--narrative <file.json>] [--task <id>] [--out <path>] [--json]` | Anki TSV (front/back/tags) from merged quiz + narrative concept teach-back cards, under `.tutrex/reports/study/`. |
+| `tutrex study teachback start [--lang ...] [--level ...] [--task <id>] [--count 1-12] [--narrative <file.json>] [--out <path>] [--json]` | Oral-exam session plan JSON under `.tutrex/study/`: prompts anchored to keystones/gaps/hypotheses/decisions/concepts with `mustCover`, `misconceptionTrap`, `followUps`. |
+| `tutrex study teachback grade --session <file.json> --results <results.json> [--no-record] [--json]` | Validate 0..3 scores, total + stamp the session (re-grade refused), record honest progress (`practiced`/`independent` require `demonstratedSummary`). |
 
 ## Output Intelligence Engine
 

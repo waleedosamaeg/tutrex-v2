@@ -30,6 +30,7 @@ import {
 } from "./commands/skills.js";
 import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdSelfUpdate, maybeAnnounceUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
 import { cmdOutput } from "./commands/output.js";
+import { cmdStudyGenerate, cmdStudyContext, cmdStudyFlashcards, cmdStudyTeachbackStart, cmdStudyTeachbackGrade } from "./commands/study.js";
 
 const ROOT_HELP = `TUTREX ${tutrexVersion()} — AI-Powered Pentesting & Learning Workspace
 
@@ -134,6 +135,11 @@ Application intelligence, findings, learning, reporting:
   learning explain-last [--task <id>] [--no-record] [--json]   (alias: teach)
   learning progress list [--json] | learning progress record --topic <t> --level explained|observed|practiced|independent [--evidence <ref>]
   report generate --type technical|executive|remediation|retest|progress [--out <path>]
+  study generate [--lang ar-en-terms|ar|en|mixed] [--level beginner|intermediate|advanced|expert] [--task <id>] [--narrative <file.json>] [--compare <manifest.json>] [--out <path>] [--no-quiz] [--sanitize-for-sharing]   Educational HTML journey from recorded state (default lang: project output config, shipped default ar-en-terms; explicit /study requests always allowed, records explained-level delivery unless --no-record)
+  study context [--lang ...] [--level ...] [--task <id>] [--json]   Bounded Agent pack: timeline, gate verdicts, chains, coverage gaps, AppMap, priority learning queue, quiz blueprint — start /study here
+  study flashcards [--narrative <file.json>] [--task <id>] [--out <path>] [--json]   Anki TSV export (quiz + concept teach-back cards) for spaced repetition
+  study teachback start [--lang ...] [--level ...] [--task <id>] [--count 1-12] [--narrative <file.json>] [--out <path>] [--json]   Generate an oral-exam session plan (prompts + mustCover rubric anchors + misconception traps) from recorded state
+  study teachback grade --session <file.json> --results <results.json> [--no-record] [--json]   Validate Agent-entered 0..3 scores, total the session, record honest progress (practiced/independent only with demonstratedSummary)
 
 Output Intelligence Engine (bundled output-intelligence skill + deterministic core):
   output config [--json] | output config set [--preset balanced|concise|deep-dive|learn|executive|raw] [--language ar-en-terms|ar|en|mixed] [--learning-level beginner|intermediate|advanced|expert] [--learning-mode explain|teach-me|quiz-me|challenge-me|compare|deep-dive|review] [--detail concise|adaptive|deep-dive|raw] [--audience developer|security-engineer|beginner|manager|auditor|general] [--persistence on|off] [--evidence on|off] [--rtl on|off] [--tables when-useful|always|never] [--diagrams when-useful|always|never] [--reset]
@@ -186,6 +192,7 @@ const COMMANDS: Record<string, string> = {
   knowledge: "knowledge",
   learning: "learning",
   report: "report",
+  study: "study",
   output: "output",
   update: "update",
   install: "install",
@@ -377,6 +384,19 @@ async function main(argv: string[]): Promise<number> {
     case "report":
       if (sub === "generate" || sub === "") cmdReportGenerate(tail);
       else throw new TutrexError(`unknown report subcommand "${sub}" (generate)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "study":
+      if (sub === "generate" || sub === "") cmdStudyGenerate(tail);
+      else if (sub === "context") cmdStudyContext(tail);
+      else if (sub === "flashcards") cmdStudyFlashcards(tail);
+      else if (sub === "teachback") {
+        const tbSub = (tail.args[0] ?? "").toLowerCase();
+        const tbTail: CmdCtx = { ...tail, args: tail.args.slice(1) };
+        if (tbSub === "start" || tbSub === "") cmdStudyTeachbackStart(tbTail);
+        else if (tbSub === "grade") cmdStudyTeachbackGrade(tbTail);
+        else throw new TutrexError(`unknown study teachback subcommand "${tbSub}" (start|grade)`, "E_USAGE", EXIT.USAGE);
+      }
+      else throw new TutrexError(`unknown study subcommand "${sub}" (generate|context|flashcards|teachback)`, "E_USAGE", EXIT.USAGE);
       break;
     case "output":
       // cmdOutput expects the subcommand as args[0] (config|templates|...),
