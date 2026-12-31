@@ -60,6 +60,17 @@ then plan. Never invent missing history.
    INFERRED/UNVERIFIED/FAILED), run `tutrex output validate` before
    presenting, and use `tutrex output learn` modes when learning is
    requested. Presentation never changes facts or scope.
+10. Capability inventory at session start: run `tutrex tools check` /
+    read `tutrex doctor` capability summary for executable, dataset, and
+    external-service state (health + location; SecLists is a shared
+    per-user dataset; services need recorded per-project opt-in and env
+    vars by NAME only). Self-report your harness capabilities honestly
+    (in-app browser, real-Chrome browsing, web fetch/search, subagents) —
+    the CLI records them unknown until you report, and plans must degrade
+    gracefully when absent. Use your full verified capability set (incl.
+    browser mapping and deterministic `tutrex recon ingest` with its run
+    registry) before improvising manual equivalents; missing pieces go
+    through the one approval-gated install/enable plan with fallbacks.
 
 ## Hard rules
 

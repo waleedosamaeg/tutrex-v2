@@ -4,8 +4,44 @@ import { tutrexVersion, runtimePin, OPENCODE_DOCS_URL } from "../version.js";
 import { findTutrexProject, globalLibraryRoot, installRoot } from "../paths.js";
 import { readInstallationRecord, readUpdateNoticeCache, updateCheckCachePath } from "../install.js";
 import { compareVersions } from "../version.js";
+import { TOOL_CATALOG } from "../tools/catalog.js";
+import { normalizeToolDefinition, resolveDatasetRoots, serviceEnvNames } from "../tools/registry.js";
+import * as path from "node:path";
 import type { CmdCtx } from "./common.js";
 import { print } from "./common.js";
+
+/**
+ * Capability summary for doctor (docs/CAPABILITY_LAYER.md 11.4): counts by
+ * kind, dataset sentinel presence, and service env-name presence only.
+ * Deliberately runs NO tool binaries and NO provider queries — health
+ * verification lives in `tutrex tools check`.
+ */
+function capabilitiesSummary(env: NodeJS.ProcessEnv = process.env) {
+  const defs = TOOL_CATALOG.map(normalizeToolDefinition);
+  const kinds: Record<string, number> = {};
+  for (const d of defs) kinds[d.kind ?? "executable"] = (kinds[d.kind ?? "executable"] ?? 0) + 1;
+  const datasets = defs.filter((d) => d.kind === "dataset").map((d) => {
+    const sentinels = d.detection.sentinels ?? [];
+    let foundRoot: string | null = null;
+    for (const root of resolveDatasetRoots(d, env)) {
+      if (sentinels.length && sentinels.every((s) => { try { return fs.existsSync(path.join(root, s)); } catch { return false; } })) { foundRoot = root; break; }
+    }
+    return { id: d.id, found: foundRoot !== null, root: foundRoot };
+  });
+  const services = defs.filter((d) => d.kind === "external-service").map((d) => {
+    const names = serviceEnvNames(d);
+    return { id: d.id, envNames: names, envPresent: names.length === 0 || names.every((n) => !!env[n]) };
+  });
+  const harness = defs.filter((d) => d.kind === "harness-capability").map((d) => d.id);
+  const missingDatasets = datasets.filter((d) => !d.found).map((d) => d.id);
+  const detail = [
+    `${kinds.executable ?? 0} executable`,
+    `${kinds.dataset ?? 0} dataset (${datasets.map((d) => `${d.id}: ${d.found ? "found" : "missing"}`).join(", ") || "none"})`,
+    `${kinds["external-service"] ?? 0} external-service (${services.map((s) => `${s.id}: env ${s.envPresent ? "set" : "unset"}`).join(", ") || "none"}; per-service opt-in required before use)`,
+    `${kinds["harness-capability"] ?? 0} harness-capability (self-reported by the running Agent: ${harness.join(", ") || "none"})`,
+  ].join("; ");
+  return { kinds, datasets, services, harnessCapabilities: harness, missingDatasets, detail };
+}
 
 export function collectDoctor(): Record<string, unknown> {
   const info: PlatformInfo = detectPlatform();
@@ -65,6 +101,12 @@ export function collectDoctor(): Record<string, unknown> {
       checks.push({ name: "update-check", status: "ok", detail: "no cached update check yet; installed clients check silently at most once a day and warn on stderr when a newer release exists (disable: TUTREX_NO_UPDATE_CHECK=1)" });
     }
   }
+  const capabilities = capabilitiesSummary();
+  checks.push({
+    name: "capabilities",
+    status: capabilities.missingDatasets.length ? "warn" : "ok",
+    detail: `${capabilities.detail}. Missing pieces are optional (approval-gated downloads/opt-ins); run \`tutrex tools check\` for verified health per location.`,
+  });
   checks.push({
     name: "sqlite",
     status: "ok",
@@ -84,6 +126,7 @@ export function collectDoctor(): Record<string, unknown> {
     installRoot: installRoot(),
     installation: record,
     workspace: projectDir,
+    capabilities,
     checks,
     ready: checks.every((c) => c.status !== "missing"),
   };

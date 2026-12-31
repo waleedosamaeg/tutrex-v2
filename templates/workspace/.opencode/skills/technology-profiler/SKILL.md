@@ -19,7 +19,12 @@ technology-driven hypothesis/coverage prioritization.
 ## Workflow
 
 1. Collect signals passively first (headers, error shapes, cookies, file
-   conventions, user-provided architecture docs).
+   conventions, user-provided architecture docs). When the harness
+   self-reports a browser, isolated-browser observation of the authorized
+   app adds legitimate signals (bundle/framework artefacts, error pages,
+   network endpoints the app itself calls) — record each with its signal
+   and confidence exactly like header evidence; never log in with personal
+   credentials or use a real user profile by default.
 2. Record each technology with a confidence level and its supporting signal:
    `confirmed` (direct evidence), `probable` (strong inference),
    `possible` (weak hint). Use `tutrex appmap add --section technologies`.

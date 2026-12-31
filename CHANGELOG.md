@@ -4,6 +4,43 @@ All notable changes to TUTREX are documented here.
 
 ## [Unreleased]
 
+### Capability Layer — Phase A (`docs/CAPABILITY_LAYER.md`)
+
+- The tool catalog becomes a **capability registry**: every entry now has a
+  `kind` (`executable` | `dataset` | `external-service` |
+  `harness-capability`), `phases`, passive/active `mode`, `auth`
+  (env-var *name* only — values are never persisted), and an egress level
+  (`none` | `query-metadata` | `submit-content`). Detection covers PATH
+  executables, **datasets by sentinel files**, and **services by env-name
+  presence**; status gains **health** (`verified` / `present-unverified` /
+  `degraded` / `missing` — presence alone never reads as verified for
+  services) and **location-keyed records** (`local|wsl|kali|docker`;
+  WSL/Kali probes are detection-only in this phase). `tools list/check/
+  verify` accept `--kind`/`--location`; `doctor` gains a capability summary.
+- New built-ins: `httpx`, `dnsx`, `katana`, `ffuf` (with parser ids),
+  **SecLists as a shared per-user dataset** (system location first, else an
+  approval-gated shallow clone into `<userDataRoot>/resources/seclists` —
+  size/source/exact argv shown, declines install nothing), no-key services
+  `crtsh` + `wayback-cdx`, opt-in services `urlscan`/`shodan`/`censys`
+  (search/profile defaults are query-metadata only; submit-content is
+  barred from default plans), and self-reported harness capabilities
+  (in-app browser, real-Chrome profile, web access) that the CLI records
+  unknown until the running Agent reports them.
+- **`tutrex recon ingest`** deterministically parses raw tool output
+  (subfinder, httpx JSONL, dnsx, katana, ffuf JSON, nmap XML, crt.sh,
+  Wayback CDX, Shodan/Censys/urlscan JSON), dedupes against prior
+  observations and scope, classifies candidates
+  (`candidate-new`/`already-known`/`wildcard-artefact`, confidence hints
+  only — passive data never verifies), stores a redacted evidence copy,
+  and records the run in a **question-keyed run registry** (`recon runs` /
+  `recon observations`) whose per-question TTL skips fresh repeats unless
+  `--force`. Unknown formats are stored `unparsed` and assert nothing.
+- Skills/templates teach the model: recon source matrix by question,
+  egress levels, browser modes (isolated preferred), capability inventory
+  at session start, and ingest-first workflows. Phase B (planner, quota
+  accounting, browser-capture ingest) and WSL/Docker execution remain
+  deferred per the design doc. 11 new tests; full suite 132/132.
+
 ### Study Journey (`/study`)
 
 - New `tutrex study generate` renders a **self-contained educational HTML

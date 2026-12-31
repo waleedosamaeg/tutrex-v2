@@ -16,6 +16,34 @@ output into observations, and classifying what is confirmed vs inferred.
 - Scope-manager verdicts recorded for every asset you will touch.
 - Existing observations reviewed first (`tutrex appmap show`,
   `tutrex findings list`, journal tail) — never duplicate finished work.
+- Capability state checked, not assumed (`tutrex tools list`,
+  `tutrex tools check [id] [--kind <kind>] [--location local|wsl|kali]`,
+  `tutrex doctor`): kinds are `executable`, `dataset` (e.g. SecLists in the
+  shared per-user resources folder, detected system-first),
+  `external-service`, and `harness-capability` (browser/web — self-reported
+  by you at session start; the CLI cannot verify them). Health
+  (`verified`/`present-unverified`/`degraded`/`missing`) and location are
+  recorded per capability — detected-inside-WSL is not locally runnable.
+
+## Source matrix (pick by the question being answered)
+
+| Question | Sources (in order) | Mode / egress |
+|---|---|---|
+| Unknown subdomains / cert names | subfinder, crt.sh, dnsx (validate) | passive; crt.sh is query-metadata egress to a third party |
+| Historical URLs/hosts | Wayback CDX, urlscan **search only** | passive query-metadata; urlscan *submit* is submit-content — barred by default |
+| Hosts/ports/services (passive) | Shodan, Censys (**only with recorded per-service opt-in**; keys are env-var names only, never values, never in argv/logs) | passive query-metadata, may consume metered quota |
+| Live web tech/status | httpx | active-light on authorized assets, budget-bound |
+| Routes/JS surface | katana; in-app browser (isolated preferred) for SPA/network capture | active crawl / mapping; test accounts only |
+| Content discovery | ffuf with a curated **short** SecLists subset | active; approval + rate/budget + lock; never password lists for recon |
+| Ports/services (direct) | nmap | active; scope check + approval + budget, after passive data |
+
+Egress levels: `none` < `query-metadata` (a domain/hostname/IP string goes
+to a third party) < `submit-content` (content is published/retained by a
+third party; separate level-specific approval, never in default plans).
+Missing capability → approval workflow (`tutrex tools install` shows exact
+argv/source/size before anything downloads; SecLists goes to the shared
+user resources folder, never per-project); declining substitutes the
+fallback (e.g. crt.sh for subfinder) and is recorded.
 
 ## Workflow
 
@@ -29,9 +57,26 @@ output into observations, and classifying what is confirmed vs inferred.
    discoveries go to `pending` via `tutrex scope add pending <target>`
    (requires explicit user authorization to promote — never auto-promote).
 4. Validate information: corroborate across sources, note contradictions
-   as uncertainties, deduplicate assets and observations.
+   as uncertainties, deduplicate assets and observations. Raw output goes
+   through deterministic ingest, never freehand interpretation:
+   `tutrex recon ingest --source <id> --file <raw> --query <q> [--question <q>]`
+   (parsers: subfinder, httpx, dnsx, katana, ffuf, nmap, crtsh, wayback-cdx,
+   shodan, censys, urlscan). It dedupes against prior observations/scope,
+   classifies candidates (`candidate-new`/`already-known`/
+   `wildcard-artefact`), and records the run. Unparsed output is stored
+   raw and asserted as nothing. Review with `tutrex recon runs` /
+   `tutrex recon observations`; re-ingesting the same
+   question+source+query inside its TTL is skipped unless `--force`.
+   Promote candidates deliberately: `tutrex scope add pending <target>`,
+   AppMap entries stay unverified on passive data alone; shared IPs/CDN
+   never imply ownership, ASN/CIDR never auto-expands scope.
 5. Only then propose active steps — each with tool, approval, rate/budget
    impact, exclusivity lock needs (multi-session), and completion criteria.
+   Browser use (when you self-reported it available): isolated/in-app
+   browser by default for JS-heavy mapping (routes, forms, network the app
+   itself makes); the user's real Chrome profile only on explicit
+   per-session direction — never persist its cookies/credentials, never
+   inspect unrelated tabs. Screenshots are redacted before evidence use.
 6. Close the phase by updating the Application Map and proposing the
    mapping/assessment next step (`tutrex plan next`).
 
@@ -52,4 +97,10 @@ output into observations, and classifying what is confirmed vs inferred.
 
 Recon stays passive-by-default and inside authorized scope. Discovered
 subdomains/hosts are never testing targets until explicitly authorized.
+Passive third-party lookups about an authorized domain are observations;
+any direct interaction with a discovered asset waits for promotion.
 Respect request budgets and per-minute limits shared across all sessions.
+API keys live only in environment variables (names may be recorded,
+values never); a service whose opt-in is not recorded for this project is
+not queried, however the env is set. `submit-content` egress to any third
+party is opt-in-per-action and never part of a default recon plan.

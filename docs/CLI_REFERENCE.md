@@ -70,8 +70,10 @@ Global conventions:
 
 | Command | Description |
 | --- | --- |
-| `tutrex tools list [--json]` | Catalog + project definitions with recorded status. |
-| `tutrex tools check [id] [--json]` | Detect + verify; persists status. |
+| `tutrex tools list [--kind executable\|dataset\|external-service\|harness-capability] [--json]` | Catalog + project definitions with recorded status (kind/mode/egress/health per location). |
+| `tutrex tools check [id] [--kind <kind>] [--location local\|wsl\|kali\|docker] [--json]` | Detect + verify capabilities per location; persists health-keyed status. Services check env-var *names* only (values never recorded, provider never contacted); datasets verify by sentinel files; harness capabilities report unknown until the Agent self-reports. |
+| `tutrex recon ingest --source <id> --file <path> --query <q> [--asset <ref>] [--question <q>] [--ttl-days <n>] [--force] [--json]` | Deterministically parse raw tool output (subfinder/httpx/dnsx/katana/ffuf/nmap/crtsh/wayback/shodan/censys/urlscan), dedupe + classify candidates, copy a redacted evidence file, and record the run (question-keyed TTL skips fresh repeats unless `--force`). Executes nothing. |
+| `tutrex recon runs [--question <q>] [--source <id>] [--json]` · `tutrex recon observations [--class <c>] [--source <id>] [--json]` | Run registry and ingested observations (newest first / stored classifications). |
 | `tutrex tools install <id> [--method <id>] [--approve] [--sudo]` | Shows exact plan; executes argv without a shell only after approval; verifies after. Guidance-only methods execute nothing. |
 | `tutrex tools update <id> [--approve] [--force]` | Refuses non-TUTREX-installed tools unless `--force`. |
 | `tutrex tools remove <id> [--approve] [--force]` | Refuses non-TUTREX-installed tools unless `--force` + approval. |

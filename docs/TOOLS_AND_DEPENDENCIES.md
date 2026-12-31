@@ -24,6 +24,35 @@ the coordination store and survives restarts/compaction.
 Add your own with `tutrex tools add <definition.yaml>`: entries are
 schema-validated (argv arrays only — shell-string installers are rejected).
 
+## Capability kinds, health, and locations
+
+Since Phase A of the Capability Layer (`docs/CAPABILITY_LAYER.md`), every
+catalog entry also carries a `kind` — `executable`, `dataset`,
+`external-service`, or `harness-capability` — plus `phases`, a
+passive/active `mode`, `auth`, and an egress level (`none` <
+`query-metadata` < `submit-content`; submit-content is never in default
+plans). Detection matches the kind: executables on PATH, **datasets by
+sentinel files** (SecLists: system install such as `/usr/share/seclists`
+first, else one shared per-user copy at
+`<userDataRoot>/resources/seclists` acquired by an approval-gated shallow
+`git clone` whose size/source/exact argv are shown beforehand), and
+**services by env-var name presence only** (values are never read into
+state, journals, or output; `shodan`/`censys` additionally require a
+recorded per-project opt-in before any use, and TUTREX itself never calls
+providers — the Agent runs approved queries and records provenance via
+`tutrex recon ingest`). Recorded status gains **health**
+(`verified`/`present-unverified`/`degraded`/`missing`; a service with a
+key set is honestly only `present-unverified` until an approved provider
+check) and **per-location records** (`local|wsl|kali|docker` —
+`tools check --location wsl` probes existence/version inside WSL as
+detection only; executing inside WSL/Kali is a deferred follow-up).
+Harness capabilities (in-app browser, real-Chrome profile, web
+fetch/search) are self-reported by the running Agent and stay `unknown`
+to the CLI until then. Raw recon output should flow through
+`tutrex recon ingest` (deterministic parsers, dedupe/classify, redacted
+evidence copy, question-keyed run registry with TTL) rather than being
+interpreted freehand each session.
+
 ## Approval workflow (enforced by the CLI)
 
 ```bash

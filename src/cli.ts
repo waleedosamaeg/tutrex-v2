@@ -24,6 +24,7 @@ import {
   cmdReportGenerate,
 } from "./commands/intel.js";
 import { cmdToolsList, cmdToolsCheck, cmdToolsInstall, cmdToolsRemove, cmdToolsVerify, cmdToolsAdd } from "./commands/tools.js";
+import { cmdReconIngest, cmdReconRuns, cmdReconObservations } from "./commands/recon.js";
 import {
   cmdSkillsList, cmdSkillsSearch, cmdSkillsCreate, cmdSkillsImport, cmdSkillsAdd,
   cmdSkillsValidate, cmdSkillsTest, cmdSkillsDiff, cmdSkillsUpdate, cmdSkillsRollback,
@@ -92,14 +93,18 @@ Tasks & multi-session coordination:
   sessions stop [--reason <text>] [--clear]
   sessions sweep [--ttl-minutes <n>]  Mark silent sessions needs-reconciliation (never auto-frees work).
 
-Tools (approval-gated; separate from installing TUTREX itself):
-  tools list [--json]
-  tools check [id] [--json]          Detect + verify registered tools.
+Tools & capabilities (approval-gated; separate from installing TUTREX itself):
+  tools list [--kind executable|dataset|external-service|harness-capability] [--json]
+  tools check [id] [--kind <kind>] [--location local|wsl|kali|docker] [--json]   Detect + verify capabilities (health recorded per location).
   tools install <id> [--method <id>] [--approve] [--sudo]
   tools update <id> [--approve]      Only TUTREX-registered tools are updated (--force for user tools).
   tools remove <id> [--approve]      Only TUTREX-registered tools are removed (--force with approval).
-  tools verify <id> [--json]
+  tools verify <id> [--location <loc>] [--json]
   tools add <definition.yaml> [--force]
+
+Recon ingest (deterministic parsing + run registry; executes nothing):
+  recon ingest --source <id> --file <path> --query <q> [--asset <ref>] [--question <q>] [--ttl-days <n>] [--force] [--json]
+  recon runs [--question <q>] [--source <id>] [--json] | recon observations [--class <c>] [--source <id>] [--json]
 
 Skills (shared library + per-project installs; user skills are never silently overwritten):
   skills list [--global|--project] [--json]
@@ -184,6 +189,7 @@ const COMMANDS: Record<string, string> = {
   tasks: "tasks",
   sessions: "sessions",
   tools: "tools",
+  recon: "recon",
   skills: "skills",
   appmap: "appmap",
   hypotheses: "hypotheses",
@@ -320,6 +326,12 @@ async function main(argv: string[]): Promise<number> {
       else if (sub === "verify") cmdToolsVerify(tail);
       else if (sub === "add") cmdToolsAdd(tail);
       else throw new TutrexError(`unknown tools subcommand "${sub}" (list|check|install|update|remove|verify|add)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "recon":
+      if (sub === "ingest") cmdReconIngest(tail);
+      else if (sub === "runs" || sub === "") cmdReconRuns(tail);
+      else if (sub === "observations") cmdReconObservations(tail);
+      else throw new TutrexError(`unknown recon subcommand "${sub}" (ingest|runs|observations)`, "E_USAGE", EXIT.USAGE);
       break;
     case "skills":
       if (sub === "list" || sub === "") cmdSkillsList(tail);

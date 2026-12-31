@@ -6,6 +6,7 @@ import { openProject, exportProjectState } from "../state/project.js";
 import {
   loadProjectTools, saveProjectTools, detectTool, runToolVerification,
   chooseInstallMethod, describeInstallPlan, checkedStatus, validateToolDefinition,
+  resolveArgvTokens, serializeToolEntry,
   type ToolEntry, type ToolStatus,
 } from "../tools/registry.js";
 import { detectPlatform, findExecutable } from "../platform.js";
@@ -36,31 +37,53 @@ function findEntry(p: ReturnType<typeof openProject>, id: string): ToolEntry {
   return entry;
 }
 
+const LOCATIONS = ["local", "wsl", "kali", "docker"];
+
+function locationOpt(ctx: CmdCtx): string {
+  const loc = (opt(ctx, "location") ?? "local").toLowerCase();
+  if (!LOCATIONS.includes(loc)) throw new TutrexError(`--location must be one of ${LOCATIONS.join("|")}`, "E_USAGE", EXIT.USAGE);
+  return loc;
+}
+
 export function cmdToolsList(ctx: CmdCtx): void {
   withProject((p) => {
-    const entries = entriesWithStatus(p);
-    if (ctx.json) { print(ctx, "", entries.map((e) => ({ id: e.id, name: e.name, status: e.status, officialUrl: e.officialUrl }))); return; }
+    const kind = opt(ctx, "kind")?.toLowerCase();
+    let entries = entriesWithStatus(p);
+    if (kind) entries = entries.filter((e) => (e.kind ?? "executable") === kind);
+    if (ctx.json) { print(ctx, "", entries.map((e) => serializeToolEntry(e))); return; }
     for (const e of entries) {
-      console.log(`- ${e.id}: ${e.name} [${e.status.state}${e.status.version ? ` ${e.status.version}` : ""}${e.status.tutrexInstalled ? ", installed by TUTREX" : ""}]`);
+      const health = e.status.health ? `, ${e.status.health}${e.status.location ? `@${e.status.location}` : ""}` : "";
+      console.log(`- ${e.id}: ${e.name} [${e.status.state}${e.status.version ? ` ${e.status.version}` : ""}${e.status.tutrexInstalled ? ", installed by TUTREX" : ""}${health}] (${e.kind ?? "executable"}, ${e.mode ?? "both"}${e.egressLevel ? `, egress ${e.egressLevel}` : ""})`);
     }
   }, { exportAfter: false });
 }
 
 export function cmdToolsCheck(ctx: CmdCtx): void {
   const onlyId = pos(ctx, 0);
+  const kind = opt(ctx, "kind")?.toLowerCase();
+  const location = locationOpt(ctx);
   withProject((p) => {
     let entries = entriesWithStatus(p);
     if (onlyId) entries = entries.filter((e) => e.id === onlyId);
-    if (!entries.length) throw new TutrexError(`unknown tool "${onlyId}"`, "E_NOT_FOUND");
+    if (kind) entries = entries.filter((e) => (e.kind ?? "executable") === kind);
+    if (!entries.length) throw new TutrexError(`unknown tool "${onlyId ?? kind ?? ""}"`, "E_NOT_FOUND");
     const results: Array<Record<string, unknown>> = [];
     for (const e of entries) {
-      const { status, detection } = checkedStatus(e, e.status);
+      const { status, detection } = checkedStatus(e, e.status, process.env, location);
       saveStatus(p, e.id, status);
-      results.push({ id: e.id, state: status.state, version: status.version, path: status.path, found: detection.found });
+      results.push({
+        id: e.id, kind: e.kind ?? "executable", mode: e.mode, egressLevel: e.egressLevel,
+        state: status.state, health: status.health, location,
+        version: status.version, path: status.path, found: detection.found,
+        ...(detection.root ? { root: detection.root } : {}),
+        ...(detection.envPresent !== undefined ? { envPresent: detection.envPresent } : {}),
+        ...(detection.selfReportRequired ? { selfReportRequired: true } : {}),
+        ...(status.lastError ? { detail: status.lastError } : {}),
+      });
     }
-    p.store.recordEvent("CheckpointCreated", { toolsChecked: results.map((r) => `${String(r.id)}:${String(r.state)}`).join(",") });
+    p.store.recordEvent("CheckpointCreated", { toolsChecked: results.map((r) => `${String(r.id)}:${String(r.state)}`).join(","), location });
     if (ctx.json) print(ctx, "", results);
-    else for (const r of results) console.log(`- ${String(r.id)}: ${String(r.state)}${r.version ? ` (${String(r.version)})` : ""}${r.path ? ` at ${String(r.path)}` : ""}`);
+    else for (const r of results) console.log(`- ${String(r.id)}: ${String(r.state)}${r.health ? ` (${String(r.health)}@${String(r.location)})` : ""}${r.version ? ` (${String(r.version)})` : ""}${r.path ? ` at ${String(r.path)}` : ""}${r.detail ? ` — ${String(r.detail)}` : ""}`);
   });
 }
 
@@ -93,6 +116,12 @@ export async function cmdToolsInstall(ctx: CmdCtx, mode: "install" | "update"): 
     }
     const plan = describeInstallPlan(entry, method);
     console.log(plan);
+    if (method.type === "git-clone") {
+      const dest = resolveArgvTokens(method.argv ?? []).at(-1);
+      if (dest && fs.existsSync(dest)) {
+        throw new TutrexError(`destination "${dest}" already exists. Shared-dataset updates are approval-gated and atomic replacement is a deferred Phase B step (docs/CAPABILITY_LAYER.md 11.11); remove the shared folder manually with approval first, or use the system package method.`, "E_CONFLICT", EXIT.CONFLICT);
+      }
+    }
     if (method.type === "guide" || method.type === "manual") {
       p.store.recordEvent("CheckpointCreated", { toolInstallGuided: id, method: method.id });
       console.log("\nThis method is guidance-only (no command will be executed by TUTREX). Follow the official instructions, then run `tutrex tools check " + id + "`.");
@@ -113,7 +142,7 @@ export async function cmdToolsInstall(ctx: CmdCtx, mode: "install" | "update"): 
     }
     const approvalId = p.store.createApproval({ action: `tool.${mode}`, resource: id, sessionId: opt(ctx, "session") ?? undefined, taskId: opt(ctx, "task") ?? undefined });
     p.store.decideApproval(approvalId, "granted", "user");
-    const code = executeArgv(method.argv ?? [], ctx);
+    const code = executeArgv(resolveArgvTokens(method.argv ?? []), ctx);
     if (code !== 0) {
       const status: ToolStatus = { state: "failed", tutrexInstalled: entry.status.tutrexInstalled, lastCheckedAt: nowIso(), lastError: `installer exited ${code}` };
       saveStatus(p, id, status);
@@ -178,11 +207,12 @@ export async function cmdToolsRemove(ctx: CmdCtx): Promise<void> {
 
 export function cmdToolsVerify(ctx: CmdCtx): void {
   const id = requireArg(ctx, 0, "tool id");
+  const location = locationOpt(ctx);
   withProject((p) => {
     const entry = findEntry(p, id);
-    const detection = detectTool(entry);
-    const verification = detection.found ? runToolVerification(entry) : { ok: false, detail: "not found on PATH" };
-    const { status } = checkedStatus(entry, entry.status);
+    const detection = detectTool(entry, process.env, process.platform, location);
+    const verification = detection.found ? runToolVerification(entry, process.env, location, detection) : { ok: false, detail: detection.detail ?? "not found" };
+    const { status } = checkedStatus(entry, entry.status, process.env, location);
     saveStatus(p, id, status);
     p.store.recordEvent("CheckpointCreated", { toolVerified: id, ok: verification.ok, detail: redactSecrets(verification.detail) });
     if (ctx.json) { print(ctx, "", { id, detection, verification: verification.ok, detail: verification.detail, status }); return; }

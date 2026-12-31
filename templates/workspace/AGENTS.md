@@ -61,9 +61,18 @@ sessions and checkpoints around compaction; correctness never depends on it.
 2. Understand the methodology position (`tutrex plan next`, methodology doc).
 3. Plan the task with completion criteria; create it (`tutrex tasks create`)
    and claim it (`tutrex tasks claim`) checking conflicts/locks.
-4. Identify missing tools (`tutrex tools check`); approval workflow if needed.
+4. Identify missing capabilities (`tutrex tools check [--kind <kind>]
+   [--location local|wsl|kali|docker]`, `tutrex doctor`): executables,
+   datasets (shared per-user SecLists), external services (per-service
+   opt-in recorded; API keys env-var NAME only, never values), and
+   harness capabilities you self-report (browser/web/subagents).
+   Approval workflow if anything must be installed/enabled.
 5. Obtain required approvals (permissions prompt / explicit user approval).
 6. Execute only approved work within scope, budgets, and rate limits.
+   Route recon/tool output through `tutrex recon ingest` (deterministic
+   dedupe/classification + question-keyed run registry with TTL) instead
+   of interpreting raw output freehand; check `tutrex recon runs` before
+   repeating a source/query.
 7. Analyze results; create findings as *suspected* until evidence validates.
    Then review the finding graph (`finding-correlation` skill): decide
    suggested links with rationale, check derived chains/keystones
