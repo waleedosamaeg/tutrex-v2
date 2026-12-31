@@ -1,7 +1,8 @@
 # TUTREX v1 — Implementation Status (durable checkpoint)
 
 Last updated: 2026-12-31 (development session, autonomous run)
-Repository: local only. **Nothing has been pushed; no GitHub Release published.**
+Repository: pushed to `waleedosamaeg/tutrex-v2` (main + archive branch + tags),
+**GitHub Release v1.0.0 published** with explicit user approval.
 
 ## Approved architecture (summary)
 
@@ -122,6 +123,11 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
 
 1. ~~Push + run CI~~ — DONE 2026-12-31 (run 52974095830 fully green;
    Linux/macOS now advertised in `docs/PLATFORM_SUPPORT.md`).
-2. Tag `v1.0.0` via the Release workflow when ready to publish
-   (explicit approval required — not done yet).
+2. ~~Tag `v1.0.0`~~ — DONE 2026-12-31 with explicit user approval:
+   https://github.com/waleedosamaeg/tutrex-v2/releases/tag/v1.0.0
+   (4 platform archives + SHA256SUMS + release-manifest.json; Windows
+   asset hash spot-verified against the published SHA256SUMS after release.
+   Note: an unrelated docs-only CI run on main failed only on macOS runner
+   capacity ("job was not acquired") — infrastructure flake, all other
+   jobs green; the Release run itself included a successful macOS build.)
 3. Real-machine WSL/Kali checks when available.
