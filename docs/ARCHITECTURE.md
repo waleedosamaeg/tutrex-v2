@@ -48,7 +48,7 @@ src/
   run.ts / atomic.ts / redact.ts / paths.ts / version.ts / yamlio.ts
 templates/workspace/      generated workspace (agents, commands, skills, plugin)
 scripts/                  package-release, smoke-release, sea-spike, installers
-test/                     node:test suite (103 tests)
+test/                     node:test suite (104 tests)
 docs/                     this documentation set
 ```
 

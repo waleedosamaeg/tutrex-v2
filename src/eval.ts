@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { checkScope, parseScope } from "./scope.js";
 import { computeNextActions } from "./methodology.js";
 import { evaluateFindingGate, hypothesisPriority, normalizeCapability, suggestLinksFor, type Finding } from "./intel.js";
-import { analyzeFindingGraph } from "./chains.js";
+import { analyzeFindingGraph, graphToDot, graphToMermaid } from "./chains.js";
 import { validateSkillDir } from "./skills/library.js";
 import { effectiveLearning, recordProgress, defaultLearningDoc } from "./learning.js";
 import { Store } from "./state/store.js";
@@ -102,6 +102,14 @@ pending: []
     { appMap: { dataCategories: [{ id: "data-pay", name: "payment cards", component: "billing", sensitivity: "critical" }] } },
   );
   check("sensitive AppMap component marks chain sensitive", sensitiveGraph.sensitiveChains >= 1 && sensitiveGraph.chains[0]?.sensitive === true, `sensitive=${sensitiveGraph.sensitiveChains}`);
+  const evalLinks = suggestions.map((s, i) => ({
+    id: `LNK-eval-viz-${i}`, fromFindingId: s.fromFindingId, toFindingId: s.toFindingId, type: s.type,
+    status: "suggested" as const, confidence: s.confidence, rationale: s.rationale, evidenceRefs: [], createdAt: "", updatedAt: "",
+  }));
+  const mermaid = graphToMermaid([chainA, chainB], evalLinks);
+  const dot = graphToDot([chainA, chainB], evalLinks);
+  check("mermaid export renders flowchart with suggested dashed edge", mermaid.includes("flowchart TD") && mermaid.includes("-.->"), mermaid.split("\n")[0]);
+  check("dot export renders digraph with edges", dot.includes("digraph findings") && dot.includes("->"), dot.split("\n")[0]);
 
   // Hypothesis prioritization
   const p1 = hypothesisPriority({ confidence: 0.9, risk: { impact: 5, likelihood: 4 }, validationCost: 1 });

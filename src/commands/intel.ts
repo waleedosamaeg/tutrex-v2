@@ -13,7 +13,7 @@ import {
   COVERAGE_STATUSES, seedCoverage, emptyApplicationMap, mergeApplicationMap, APPMAP_SECTIONS,
   type Finding, type FindingLink, type Hypothesis,
 } from "../intel.js";
-import { analyzeFindingGraph, evaluateChainPath } from "../chains.js";
+import { analyzeFindingGraph, evaluateChainPath, graphToDot, graphToMermaid } from "../chains.js";
 import { seedKnowledge, validateKnowledgeInput, type KnowledgeSource } from "../knowledge.js";
 import { defaultLearningDoc, effectiveLearning, recordProgress, explainFromRecords, LEARNING_LEVELS, type LearningDoc, type LearningLevel } from "../learning.js";
 import { generateReport, type ReportType } from "../report.js";
@@ -403,10 +403,26 @@ export function cmdFindingsChains(ctx: CmdCtx): void {
   const fromState = opt(ctx, "from") ?? "anonymous";
   if (!["anonymous", "authenticated"].includes(fromState)) throw new TutrexError("--from must be anonymous|authenticated", "E_USAGE", EXIT.USAGE);
   const statusFilter = opt(ctx, "status");
+  const format = opt(ctx, "format") ?? (has(ctx, "dot") ? "dot" : has(ctx, "mermaid") ? "mermaid" : undefined);
+  if (format && !["dot", "mermaid"].includes(format)) throw new TutrexError("--format must be dot|mermaid", "E_USAGE", EXIT.USAGE);
   withProject((p) => {
     const findings = p.store.listFindings().map(findingFromStore);
     const links = p.store.listLinks().map(linkFromStore);
-    const analysis = analyzeFindingGraph(findings, links, { fromState, appMap: p.store.getDoc<Record<string, unknown>>("applicationMap") ?? null });
+    const appMap = p.store.getDoc<Record<string, unknown>>("applicationMap") ?? null;
+    const analysis = analyzeFindingGraph(findings, links, { fromState, appMap });
+    if (format) {
+      const text = format === "dot" ? graphToDot(findings, links, appMap) : graphToMermaid(findings, links, appMap);
+      const out = opt(ctx, "out");
+      if (out) {
+        const resolved = path.isAbsolute(out) ? out : path.join(p.projectDir, out);
+        atomicWriteFile(resolved, text + "\n");
+        p.store.recordEvent("FindingGraphExported", { format, out: path.relative(p.projectDir, resolved) });
+        console.log(`Finding graph exported (${format}): ${resolved}`);
+      } else {
+        console.log(text);
+      }
+      return;
+    }
     if (ctx.json) { print(ctx, "", { fromState, ...analysis }); return; }
     const byId = new Map(findings.map((f) => [f.id, f]));
     const title = (fid: string) => byId.get(fid)?.title ?? fid;

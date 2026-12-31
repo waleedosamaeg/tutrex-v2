@@ -45,7 +45,10 @@ what to validate next (`findings chains`, keystone guidance in `plan next`).
    marked ★sensitive touch sensitive AppMap components/data (findings join
    the map via `--component`/`--component-id`; map entries carry
    `--sensitivity`) and are prioritized first — validate/repair those paths
-   before equally-confident chains on low-value surface. A chain is
+   before equally-confident chains on low-value surface. Export the picture
+   anytime with `tutrex findings chains --format dot|mermaid [--out <file>]`;
+   technical/executive/remediation reports embed the Mermaid diagram of the
+   top chains automatically. A chain is
    confirmed only when every node is validated/confirmed AND every hop is
    confirmed — otherwise it stays a candidate, and its combined severity is
    a candidate for reviewer judgment, never a finding upgrade. Unreachable

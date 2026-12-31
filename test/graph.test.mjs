@@ -173,6 +173,34 @@ test("phase C: sensitive AppMap components prioritize chains and the plan-next k
   assert.match(next.recommended, /keystone finding F-701/i);
 });
 
+test("phase D: visualization export (mermaid/dot/out) and report diagram", (t) => {
+  const project = makeProject(t);
+  grantScope(project);
+  createPair(project, { aId: "F-801", bId: "F-802" });
+
+  const mermaid = runIn(project, ["findings", "chains", "--format", "mermaid"]);
+  assert.equal(mermaid.status, 0, mermaid.stdout + mermaid.stderr);
+  assert.match(mermaid.stdout, /flowchart TD/);
+  assert.match(mermaid.stdout, /F_801/);
+  assert.match(mermaid.stdout, /F_801 -\.-> F_802/, "suggested enables edge renders dashed");
+
+  const dot = runIn(project, ["findings", "chains", "--format", "dot"]);
+  assert.equal(dot.status, 0, dot.stdout + dot.stderr);
+  assert.match(dot.stdout, /digraph findings/);
+  assert.match(dot.stdout, /"F-801" -> "F-802"/);
+  assert.match(dot.stdout, /style=dashed/, "suggested link renders dashed in DOT");
+
+  const outPath = path.join(project.projectDir, "graph-out.dot");
+  const exported = runIn(project, ["findings", "chains", "--format", "dot", "--out", outPath]);
+  assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+  assert.match(fs.readFileSync(outPath, "utf8"), /digraph findings/);
+
+  const report = runIn(project, ["report", "generate", "--type", "technical", "--json"]);
+  assert.equal(report.status, 0, report.stdout + report.stderr);
+  const text = fs.readFileSync(JSON.parse(report.stdout).out, "utf8");
+  assert.match(text, /```mermaid/);
+  assert.match(text, /flowchart TD/);
+});
 test("graph: snapshot recovery restores finding links after DB loss", (t) => {
   const project = makeProject(t);
   grantScope(project);

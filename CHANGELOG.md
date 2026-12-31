@@ -42,6 +42,10 @@ All notable changes to TUTREX are documented here.
   first in `findings chains`, `plan next` keystone choice, `resume`/
   `CURRENT_STATUS`, and reports — crown-jewel paths outrank equal-confidence
   noise. A same-component-id suggestion rule joins findings on one component.
+- Visualization export (Phase D): `tutrex findings chains --format dot|mermaid
+  [--out <path>]` renders the live graph (Graphviz DOT file or Mermaid
+  flowchart; suggested links dashed, sensitive nodes highlighted), and
+  reports embed the Mermaid diagram for the top chains automatically.
 
 ### Startup update notice
 

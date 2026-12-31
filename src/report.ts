@@ -1,7 +1,7 @@
 import type { ScopeConfig } from "./scope.js";
 import type { Finding, FindingLink } from "./intel.js";
 import { evaluateFindingGate, reportQualityScorecard } from "./intel.js";
-import { analyzeFindingGraph } from "./chains.js";
+import { analyzeFindingGraph, graphToMermaid } from "./chains.js";
 import { redactSecrets } from "./redact.js";
 
 export type ReportType = "technical" | "executive" | "remediation" | "retest" | "progress";
@@ -61,7 +61,7 @@ export function generateReport(input: {
   const byId = new Map(findings.map((f) => [f.id, f]));
   const chainLine = (c: ReturnType<typeof analyzeFindingGraph>["chains"][number]) =>
     `- ${c.path.map((id) => `${id} (${redactSecrets(byId.get(id)?.title ?? id)})`).join(" -> ")} — combined-severity candidate **${c.combinedSeverityCandidate}**, confidence ${c.confidence}, ${c.reachable ? "reachable" : "NOT reachable"} from anonymous (chain status: ${c.status})${c.sensitive ? " · ★ touches sensitive components/data" : ""}`;
-  const chainsSection = graph.chains.length
+  let chainsSection = graph.chains.length
     ? [
         ...(graph.chains.filter((c) => c.status === "confirmed").length
           ? [`\n### Confirmed attack chains (${graph.chains.filter((c) => c.status === "confirmed").length})\n`, ...graph.chains.filter((c) => c.status === "confirmed").map(chainLine)]
@@ -72,6 +72,16 @@ export function generateReport(input: {
         ...(graph.keystones.length ? [`\nKeystone finding(s) (fixing breaks the most chains): ${graph.keystones.slice(0, 3).map((k) => `${k.findingId} (score ${k.score})`).join(", ")}`] : []),
       ].join("\n")
     : "\n- none derived (need at least two findings joined by an 'enables' link)";
+  if (graph.chains.length) {
+    // Embed a Mermaid diagram of the top chains (sensitive paths first);
+    // dashed edges = suggested links, highlighted nodes = sensitive surface.
+    const diagramIds = new Set(graph.chains.slice(0, 8).flatMap((c) => c.path));
+    const diagramFindings = findings.filter((f) => diagramIds.has(f.id));
+    const diagramLinks = (input.links ?? []).filter((l) => diagramIds.has(l.fromFindingId) && diagramIds.has(l.toFindingId));
+    if (diagramLinks.length) {
+      chainsSection += `\n\n\`\`\`mermaid\n${graphToMermaid(diagramFindings, diagramLinks, input.appMap ?? null)}\n\`\`\``;
+    }
+  }
   const confirmed = sortFindings(findings.filter((f) => ["confirmed", "validated"].includes(f.status)));
   const suspected = sortFindings(findings.filter((f) => ["observed", "suspected"].includes(f.status)));
   const remediated = sortFindings(findings.filter((f) => ["remediated", "retest-passed", "retest-failed"].includes(f.status)));

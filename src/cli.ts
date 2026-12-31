@@ -124,7 +124,7 @@ Application intelligence, findings, learning, reporting:
   findings links [--finding <id>] [--status suggested|confirmed|rejected] [--json] | findings links --accept <link-id> [--rationale <r>] | --reject <link-id> [--note <n>] | --remove <link-id>
   findings suggest [--json]   Regenerate deterministic link suggestions for all findings (recorded as suggested).
   findings related <id> [--json]   Inbound/outbound links, chains through this finding, motifs.
-  findings chains [--from anonymous|authenticated] [--status confirmed|candidate] [--json]   Derived attack chains, keystones, gaps, cycles, motifs, clusters.
+  findings chains [--from anonymous|authenticated] [--status confirmed|candidate] [--json] [--format dot|mermaid] [--out <path>]   Derived attack chains, keystones, gaps, cycles, motifs, clusters; --format exports the graph diagram (DOT/Mermaid).
   findings chain list [--json] | chain show <id> | chain pin --id <CH> --path F-001,F-002[...] [--title <t>] [--assessment <a>] [--suggest-links]
   findings context [--asset <a>] [--component <c>] [--task <id>] [--json]   Bounded context pack: findings/links/chains/hypotheses/ruled-out for an asset or task.
   coverage list [--json] | coverage set <domain-id> --status <s> [--reason <r>] [--evidence <refs>] [--finding <id>] [--remaining-work <w>]

@@ -104,6 +104,81 @@ function findingIsSensitive(f: Finding, keys: Set<string>): boolean {
   return keys.has(normKey(f.componentId)) || keys.has(normKey(f.component));
 }
 
+// ---------- Visualization export (deterministic text diagrams) ----------
+
+function graphNodeId(id: string): string {
+  return id.replace(/[^A-Za-z0-9]/g, "_") || "node";
+}
+
+function shortLabel(f: Finding): string {
+  const title = redactSecrets(f.title ?? "").replace(/["\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return `${f.id} — ${title} (${f.severity}/${f.status})`;
+}
+
+function liveGraph(findings: Finding[], links: FindingLink[]) {
+  const byId = new Map(findings.map((f) => [f.id, f]));
+  const live = links.filter((l) => l.status !== "rejected" && byId.has(l.fromFindingId) && byId.has(l.toFindingId));
+  const involved = new Set<string>();
+  for (const l of live) { involved.add(l.fromFindingId); involved.add(l.toFindingId); }
+  return { byId, live, involved: findings.filter((f) => involved.has(f.id)) };
+}
+
+/**
+ * Mermaid flowchart of the finding graph. Confirmed enables edges are solid,
+ * suggested enables dashed, other types dotted with their type label;
+ * sensitive-component nodes get a highlight class.
+ */
+export function graphToMermaid(
+  findings: Finding[],
+  links: FindingLink[],
+  appMap?: Record<string, unknown> | null,
+): string {
+  const { live, involved } = liveGraph(findings, links);
+  const sensitiveKeys = sensitiveComponentKeys(appMap ?? null);
+  const lines = ["flowchart TD", "    classDef sensitive fill:#f8cecc,stroke:#b85450,stroke-width:2px;"];
+  for (const f of involved) {
+    lines.push(`    ${graphNodeId(f.id)}["${shortLabel(f)}"]`);
+    if (findingIsSensitive(f, sensitiveKeys)) lines.push(`    class ${graphNodeId(f.id)} sensitive`);
+  }
+  for (const l of live) {
+    const a = graphNodeId(l.fromFindingId);
+    const b = graphNodeId(l.toFindingId);
+    if (l.type === "enables") lines.push(l.status === "confirmed" ? `    ${a} --> ${b}` : `    ${a} -.-> ${b}`);
+    else lines.push(`    ${a} -. ${l.type} .-> ${b}`);
+  }
+  return lines.join("\n");
+}
+
+/**
+ * Graphviz DOT of the finding graph (render with `dot` or any DOT viewer).
+ * Suggested links are dashed gray; sensitive-component nodes are highlighted.
+ */
+export function graphToDot(
+  findings: Finding[],
+  links: FindingLink[],
+  appMap?: Record<string, unknown> | null,
+): string {
+  const { live, involved } = liveGraph(findings, links);
+  const sensitiveKeys = sensitiveComponentKeys(appMap ?? null);
+  const esc = (s: string) => s.replace(/["\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  const lines = ["digraph findings {", "    rankdir=LR;", "    node [shape=box, style=rounded];"];
+  for (const f of involved) {
+    const sensitive = findingIsSensitive(f, sensitiveKeys);
+    const label = `${esc(f.id)}\\n${esc((f.title ?? "").slice(0, 60))} (${f.severity}/${f.status})`;
+    lines.push(sensitive
+      ? `    "${esc(f.id)}" [label="${label}", style="filled,rounded", fillcolor="#f8cecc"];`
+      : `    "${esc(f.id)}" [label="${label}"];`);
+  }
+  for (const l of live) {
+    const attrs: string[] = [`label="${l.type}"`];
+    if (l.status === "suggested") attrs.push("style=dashed", "color=gray");
+    else if (l.type !== "enables") attrs.push("style=dotted");
+    lines.push(`    "${esc(l.fromFindingId)}" -> "${esc(l.toFindingId)}" [${attrs.join(", ")}];`);
+  }
+  lines.push("}");
+  return lines.join("\n");
+}
+
 const VALIDATED = new Set(["validated", "confirmed"]);
 const DEAD = new Set(["rejected", "false-positive", "remediated", "retest-passed"]);
 
