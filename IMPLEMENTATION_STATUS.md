@@ -34,7 +34,11 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
       catalog, Skills library, install/update module, eval module.
       Verified locally: build clean; `doctor` correctly reports Restricted
       PowerShell policy and OpenCode 2.6.7; no SQLite warning leakage.
-- [ ] Phase 1 spike — Node SEA go/no-go (non-blocking; archive is primary).
+- [x] Phase 1 spike — Node SEA: **GO on Windows x64 / Node 22.14** for a
+      CommonJS entry (node:sqlite + embedded assets verified via
+      `scripts/sea-spike.mjs`, result in `dist-release/sea-spike-result.json`).
+      Not promoted: TUTREX is ESM/multi-file; promotion needs CJS bundling,
+      asset embedding, and per-platform CI proof. Archive remains primary.
 - [x] Phase 2/3 — workspace templates (`templates/workspace/`): 4 agents,
       19 commands, 13 skills (+ fixtures/references), journal plugin,
       AGENTS.md, AGENT_COMPATIBILITY.md, opencode.jsonc (V2 schema),
@@ -56,11 +60,41 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
       YAML escaping on path-like names, SQL placeholder count, conflict-record
       transaction rollback, locks composite PK (shared multi-holder) + migration,
       Windows `Path`/`PATH` casing in executable lookup, empty-DB recovery trap.
-- [ ] Phase 7/8 — skill evolution acceptance + advanced intelligence acceptance.
-- [ ] Packaging — `scripts/package-release.mjs`, installer templates, CI +
-      release workflows, local archive build + clean-runtime smoke test.
-- [ ] Phase 9 — full documentation set.
-- [ ] Final verification + completion report.
+- [x] Phase 7/8 — skill evolution + advanced intelligence acceptance (in the
+      78-test suite: skills lifecycle, findings gate, hypothesis scoring,
+      coverage rules, Application Map verified-vs-inferred, reports/redaction,
+      learning honesty).
+- [x] Packaging — `scripts/package-release.mjs` (member-only Node extraction
+      so Linux archives cross-build from Windows), `install.cmd` (goto-based,
+      CRLF-normalized) / `install.sh`, CI + release workflows, local builds:
+      - `tutrex-1.0.0-windows-x64.zip` — bunded Node 26.15.1 SHA-256 **and**
+        GPG signature verified; clean-runtime smoke PASS (system Node removed
+        from PATH); Method A `install.cmd` verified end-to-end.
+      - `tutrex-1.0.0-linux-x64.tar.gz` — cross-built locally with verified
+        Linux Node binary; **not advertised** until Linux CI smoke passes
+        (WSL is not installed on this machine; installing it was not authorized).
+- [x] Phase 9 — full documentation set (15 docs + INSTALL_FOR_AGENT.md +
+      README/README.ar.md/CHANGELOG/SECURITY).
+- [x] Final verification — `npm test` 78/78; OpenCode `debug agents` in a
+      generated workspace lists all 4 TUTREX agents; archives + SHA256SUMS +
+      release-manifest in `dist-release/` (git-ignored build output).
+
+## Known limitations (honest)
+
+- Linux/macOS/ARM64 are CI-configured but **not advertised** until their
+  first green CI package+smoke runs (no remote push was authorized, so CI
+  has not run yet).
+- Legacy `nodejs.org/dist/KEYS` now 404s; packaging falls back to the
+  signer key from keys.openpgp.org by signature keyid (recorded in manifests).
+- Snapshot recovery restores sessions/tasks/findings/documents; journal
+  events after the last snapshot export are lost in that path (flagged by
+  the recovery event + sequence gap).
+- OpenCode commands/skills follow the official V2 file formats and are
+  structurally validated; agents were verified live via `opencode debug
+  agents`. Live in-session command execution was not exercised (would
+  consume a model call); the plugin is best-effort by design.
+- WSL/Kali detection is unit-tested with injected environments (simulated),
+  not yet on real WSL/Kali machines.
 
 ## Pending approvals (do not perform without explicit user authorization)
 
@@ -69,17 +103,21 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
   elevation/sudo, installing optional penetration-testing tools, any external
   target access. (None attempted; none needed for the work above.)
 
-## Test log
+## Test log (final)
 
-- `npm run build` — passes (tsc clean).
-- Manual local checks so far: `--version`, `doctor` (text + JSON),
-  `opencode check`. Full `node --test` suite is added with the templates phase
-  and run at every subsequent gate.
+- `npm test` — **78 passed, 0 failed** (node:test; build via pretest).
+- `node scripts/smoke-release.mjs --archive dist-release/tutrex-1.0.0-windows-x64.zip`
+  — SMOKE PASS on bundled Node 26.15.1 with system Node removed from PATH.
+- Method A: extracted archive + `install.cmd` (answers y/n) installed
+  per-user and verified with the installed launcher.
+- OpenCode 2.6.7 `debug agents` in a generated workspace lists `tutrex`,
+  `methodology-planner`, `learning-tutor`, `quality-reviewer`.
+- SEA spike: GO (win-x64, Node 22.14, CJS entry) — not promoted.
 
-## Next actions
+## Next actions for the maintainer
 
-1. Write workspace templates (agents, commands, 13 skills, plugin, seeds).
-2. Run `tutrex init` end-to-end in temp dirs; fix failures.
-3. Add the automated test suite; run it; fix failures.
-4. Packaging scripts + local release-archive smoke test.
-5. Documentation set; final verification; completion report in this file.
+1. Push + run CI; advertise Linux/macOS targets only after green package
+   +smoke runs (update `docs/PLATFORM_SUPPORT.md`).
+2. Tag `v1.0.0` via the Release workflow when ready to publish
+   (explicit approval required — not done in this session).
+3. Real-machine WSL/Kali checks when available.
