@@ -67,7 +67,7 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
 - [x] Packaging — `scripts/package-release.mjs` (member-only Node extraction
       so Linux archives cross-build from Windows), `install.cmd` (goto-based,
       CRLF-normalized) / `install.sh`, CI + release workflows, local builds:
-      - `tutrex-1.0.0-windows-x64.zip` — bunded Node 26.15.1 SHA-256 **and**
+      - `tutrex-1.0.0-windows-x64.zip` — bundled Node 26.15.1 SHA-256 **and**
         GPG signature verified; clean-runtime smoke PASS (system Node removed
         from PATH); Method A `install.cmd` verified end-to-end.
       - `tutrex-1.0.0-linux-x64.tar.gz` — cross-built locally with verified
