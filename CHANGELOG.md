@@ -2,7 +2,15 @@
 
 All notable changes to TUTREX are documented here.
 
-## [1.3.0] — 2027-01-01
+## [1.4.0] — 2027-01-01
+
+### Merged from PR #1 (Capability Layer + contextual help + playbooks)
+
+- Capability Layer Phases A–C, contextual `tutrex help` / `/help`,
+  the `bug-hunting-playbooks` skill (incl. origin-IP/CDN-edge discovery),
+  and recon-assistant/scope/template upgrades merged from
+  `feat/capability-layer-phase-a` and released here. See the
+  Capability Layer and Study Journey sections below (both ship in 1.4.0).
 
 ### Capability Layer — Phase A (`docs/CAPABILITY_LAYER.md`)
 
