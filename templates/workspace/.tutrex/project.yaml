@@ -1,0 +1,11 @@
+schemaVersion: {{SCHEMA_VERSION}}
+project:
+  id: "{{PROJECT_ID}}"
+  name: "{{PROJECT_NAME}}"
+  slug: "{{PROJECT_SLUG}}"
+  objective: "{{OBJECTIVE}}"
+  createdAt: "{{CREATED_AT}}"
+  tutrexVersion: "{{TUTREX_VERSION}}"
+  templateVersion: "{{TEMPLATE_VERSION}}"
+learningModeDefault: {{LEARNING_MODE}}
+initialPhase: setup

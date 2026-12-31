@@ -3,7 +3,7 @@ dist/
 dist-release/
 coverage/
 *.log
-.tutrex/
+/.tutrex/
 .env
 .env.*
 !.env.example

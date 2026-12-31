@@ -1,0 +1,22 @@
+schemaVersion: {{SCHEMA_VERSION}}
+project:
+  id: "{{PROJECT_ID}}"
+  name: "{{PROJECT_NAME}}"
+authorization:
+  status: pending
+  declaration: ""
+authorized: []
+excluded: []
+pending: []
+restrictedOperations:
+  - destructive-actions
+  - denial-of-service
+  - credential-theft-or-harvesting
+  - data-exfiltration
+  - persistence-or-stealth
+  - malware-deployment
+  - bypassing-agreed-scope
+limits:
+  maxRequestsPerMinute: 60
+  maxConcurrentSessions: 4
+  requestBudgetPerTask: 1000

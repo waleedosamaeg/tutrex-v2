@@ -1,0 +1,7 @@
+schemaVersion: 1
+# Project tool definitions. Built-in curated definitions (git, curl, jq, nmap,
+# opencode, subfinder) are merged automatically by `tutrex tools list`.
+# Add your own entries under `tools:` — each needs id, detection.executables,
+# and installMethods (argv arrays only, never shell strings). Runtime status
+# (found/version/installed-by-tutrex) is tracked in the coordination database.
+tools: []
