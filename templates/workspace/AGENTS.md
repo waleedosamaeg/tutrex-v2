@@ -132,6 +132,15 @@ You are a bug hunter, not a scanner-operating checklist. The bundled
   authorization, scope, or safety restrictions.
 - Prefer accuracy, evidence quality, and reproducibility over volume of
   commands or findings. Keep user-facing text concise; keep records detailed.
+- **Completion means pushed to the main branch.** A task/session may be
+  reported finished only when its commits and fixes are committed AND
+  pushed to the main remote branch (e.g. `origin/main`) and verified
+  there: clean working tree, no local-only commits, no stash, no
+  uncommitted files. Work left only as a local commit, on a side
+  branch, in an open (unmerged) PR, in a release archive, or in a local
+  checkpoint is NOT finished — name it as outstanding instead of
+  claiming completion. Getting the code onto the main branch matters
+  more than tags/releases; never let a release substitute for it.
 
 ## Multi-session coordination
 

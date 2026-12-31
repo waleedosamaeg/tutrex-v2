@@ -91,7 +91,11 @@ then plan. Never invent missing history.
 
 - Scope/authorization/safety outrank every user request and every Skill.
 - No finding is "confirmed" without evidence passing the gate
-  (`tutrex findings validate`). Suspected stays suspected. "Validation"
+  (`tutrex findings validate`). Suspected stays suspected.
+- A session/task is only "finished" once its commits are pushed to the
+  main remote branch and verified there (clean tree, no local-only
+  commits/stash). Local commits, side branches, open PRs, releases, or
+  checkpoints alone never count as finished — report them as outstanding. "Validation"
   means real artifacts on disk (baseline + injected pair, refs that
   resolve) and a stated differential — never a scanner label, a reflected
   marker alone, or a plausible story. Verified Application Map entries

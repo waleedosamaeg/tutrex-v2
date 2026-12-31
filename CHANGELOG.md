@@ -2,6 +2,16 @@
 
 All notable changes to TUTREX are documented here.
 
+## [Unreleased]
+
+### Completion semantics (workspace templates)
+
+- Generated workspaces now codify the maintainer rule: a task/session
+  is only finished when its commits are pushed to the main remote
+  branch and verified there (clean tree, no local-only commits).
+  Local-only, side-branch, open-PR, release-only, or checkpoint-only
+  work must be reported as outstanding. (`TEMPLATE_VERSION` 1.2.1.)
+
 ## [1.4.0] — 2027-01-01
 
 ### Merged from PR #1 (Capability Layer + contextual help + playbooks)

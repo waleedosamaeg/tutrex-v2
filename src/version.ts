@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { packageRoot } from "./paths.js";
 
 export const SCHEMA_VERSION = 1;
-export const TEMPLATE_VERSION = "1.2.0";
+export const TEMPLATE_VERSION = "1.2.1";
 export const OPENCODE_DOCS_URL = "https://opencode.ai/docs/";
 
 interface RuntimePin {
