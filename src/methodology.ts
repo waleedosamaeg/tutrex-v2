@@ -25,6 +25,9 @@ interface SessionLike {
   taskId?: string | null;
 }
 
+import { analyzeFindingGraph } from "./chains.js";
+import type { Finding, FindingLink } from "./intel.js";
+
 export interface MethodologyInput {
   authorizationStatus: string;
   phase: string;
@@ -35,6 +38,7 @@ export interface MethodologyInput {
   hypotheses: Array<Record<string, unknown>>;
   coverage: { domains?: Array<Record<string, unknown>> };
   findings: Array<Record<string, unknown>>;
+  links?: Array<Record<string, unknown>>;
 }
 
 const PHASE_SUGGESTIONS: Record<string, { action: string; why: string }> = {
@@ -139,6 +143,39 @@ export function computeNextActions(input: MethodologyInput): NextActions {
       rationale: "highest-priority open hypothesis by risk/confidence/cost scoring; findings require evidence, not assumptions",
       alternatives: needsEvidence.slice(1, 3).map((x) => `then hypothesis ${String(x.id)}`),
     };
+  }
+
+  // Finding-graph intelligence: a suspected keystone outranks the generic
+  // "validate N findings" advice, and unreviewed link suggestions are cheap
+  // high-value decisions. Both never override scope/conflict blockers above.
+  const graphLinks = (input.links ?? []) as unknown as FindingLink[];
+  if (graphLinks.length > 0) {
+    const analysis = analyzeFindingGraph(input.findings as unknown as Finding[], graphLinks);
+    const suspectedKeystone = analysis.keystones.find((k) =>
+      k.suspected && analysis.chains.some((c) => c.path.includes(k.findingId)));
+    if (suspectedKeystone) {
+      const chain = analysis.chains.find((c) => c.path.includes(suspectedKeystone.findingId));
+      const f = (input.findings as unknown as Finding[]).find((x) => x.id === suspectedKeystone.findingId);
+      uncertainties.push(`${analysis.candidateChains} candidate chain(s) derived; ${suspectedKeystone.findingId} is a suspected keystone`);
+      return {
+        ...base,
+        recommended: `Validate suspected keystone finding ${suspectedKeystone.findingId}${f ? ` ("${f.title}")` : ""} first — it sits in a candidate attack chain (${chain ? chain.path.join(" -> ") : ""})`,
+        rationale: `this finding unlocks or kills the whole chain (combined-severity candidate ${chain?.combinedSeverityCandidate ?? "?"}, chain confidence ${chain?.confidence ?? "?"}); validating it has higher value than validating an isolated suspected finding. The chain stays a candidate until every node passes the evidence gate and every hop link is confirmed`,
+        alternatives: [
+          ...(analysis.pendingSuggestions ? [`review ${analysis.pendingSuggestions} suggested link(s) first (tutrex findings links --status suggested)`] : []),
+          "validate a different suspected finding with the evidence gate",
+        ],
+      };
+    }
+    if (analysis.pendingSuggestions > 0) {
+      uncertainties.push(`${analysis.pendingSuggestions} suggested finding link(s) await a confirm/reject decision`);
+      return {
+        ...base,
+        recommended: `Review ${analysis.pendingSuggestions} suggested finding link(s) (tutrex findings links --status suggested)`,
+        rationale: "link suggestions are deterministic proposals awaiting agent/human judgment; deciding them is cheap and determines whether derived chains are real attack paths or noise",
+        alternatives: ["validate suspected findings with the evidence gate (tutrex findings validate <id>)"],
+      };
+    }
   }
 
   const unvalidated = input.findings.filter((f) => ["observed", "suspected"].includes(String(f.status ?? "")));

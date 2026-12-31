@@ -38,10 +38,13 @@ methodology choice can override.
 5. Blocked tasks → unblock the critical path.
 6. Uncertain tasks → verify outcomes before repeating anything.
 7. Hypotheses needing evidence (priority-scored) → gather evidence.
-8. Suspected findings → run the evidence gate.
-9. Coverage gaps in the current phase → plan the highest-value domain.
-10. Outstanding tasks → continue the oldest in-progress/pending task.
-11. Otherwise → the phase-appropriate starter step.
+8. Finding graph: a suspected keystone inside a candidate attack chain →
+   validate that finding first (it unlocks/kills the chain); otherwise
+   suggested finding links awaiting a confirm/reject decision → review them.
+9. Suspected findings → run the evidence gate.
+10. Coverage gaps in the current phase → plan the highest-value domain.
+11. Outstanding tasks → continue the oldest in-progress/pending task.
+12. Otherwise → the phase-appropriate starter step.
 
 The Agent explains this recommendation (or argues a better one with reasons
 recorded via `tutrex decisions append`). `/next` surfaces the same logic.

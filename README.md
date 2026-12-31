@@ -51,7 +51,7 @@ manual, AI-assisted via `INSTALL_FOR_AGENT.md`).
 
 - `tutrex init` creates an OpenCode-native project: `opencode.jsonc`
   (V2 schema, no model/provider hardcoded), `.opencode/agents|commands|skills`,
-  14 curated Skills (including the Output Intelligence Engine), 20 Commands, a strategic primary Agent plus
+  15 curated Skills (including Output Intelligence and Finding Correlation), 22 Commands, a strategic primary Agent plus
   methodology-planner / learning-tutor / quality-reviewer subagents.
 - Persistent memory: SQLite coordination store (sessions, tasks, locks,
   hash-chained event journal), exported `project-state.json` snapshot,
@@ -68,6 +68,11 @@ manual, AI-assisted via `INSTALL_FOR_AGENT.md`).
 - Application intelligence: Application Map, hypothesis engine, OWASP-based
   coverage matrix, evidence-gated finding validation, report quality
   scorecards, and professional reports.
+- Finding Graph & attack chains: findings carry capabilities
+  (preconditions/grants), deterministic link suggestions at creation,
+  derived attack chains with keystones and reachability, a context pack
+  per asset/task, and ruled-out dead ends — so the agent knows when an
+  earlier low finding is the key to a later one, across sessions.
 - Learning Mode (optional): explains *actual recorded* operations from the
   journal when enabled, tracks progress honestly
   (explained → observed → practiced → independent).

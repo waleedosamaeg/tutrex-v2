@@ -149,6 +149,19 @@ const MIGRATIONS: string[] = [
   DROP TABLE locks;
   ALTER TABLE locks_new RENAME TO locks;
   `,
+  // v3: finding graph edges (Finding Graph & Attack-Chain Intelligence).
+  // Findings stay the JSON-blob source of truth; links are normalized edges so
+  // chains/cycles/keystones can be computed deterministically.
+  `
+  CREATE TABLE IF NOT EXISTS finding_links (
+    link_id TEXT PRIMARY KEY, from_finding TEXT NOT NULL, to_finding TEXT NOT NULL,
+    link_type TEXT NOT NULL, status TEXT NOT NULL, confidence REAL,
+    data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+    UNIQUE(from_finding, to_finding, link_type));
+  CREATE INDEX IF NOT EXISTS idx_finding_links_from ON finding_links(from_finding);
+  CREATE INDEX IF NOT EXISTS idx_finding_links_to ON finding_links(to_finding);
+  CREATE INDEX IF NOT EXISTS idx_finding_links_status ON finding_links(status);
+  `,
 ];
 
 function parseJson<T>(text: string, fallback: T): T {
@@ -737,6 +750,43 @@ export class Store {
     return row ? parseJson<Record<string, unknown>>(row.data, {}) : null;
   }
 
+  // ---- finding links (graph edges) -------------------------------------------
+  upsertLink(link: Record<string, unknown>): void {
+    const id = String(link.id);
+    const now = new Date().toISOString();
+    const createdRow = this.db.prepare("SELECT created_at FROM finding_links WHERE link_id = ?").get(id) as { created_at: string } | undefined;
+    const created = createdRow?.created_at ?? (typeof link.createdAt === "string" ? link.createdAt : now);
+    const stored = { ...link, createdAt: created, updatedAt: now };
+    this.db.prepare(
+      "INSERT INTO finding_links(link_id,from_finding,to_finding,link_type,status,confidence,data,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(link_id) DO UPDATE SET from_finding=excluded.from_finding,to_finding=excluded.to_finding,link_type=excluded.link_type,status=excluded.status,confidence=excluded.confidence,data=excluded.data,updated_at=excluded.updated_at",
+    ).run(id, String(link.fromFindingId ?? ""), String(link.toFindingId ?? ""), String(link.type ?? "related-to"),
+      String(link.status ?? "suggested"), typeof link.confidence === "number" ? link.confidence : null,
+      JSON.stringify(redactValue(stored)), created, now);
+  }
+
+  getLink(id: string): Record<string, unknown> | null {
+    const row = this.db.prepare("SELECT data FROM finding_links WHERE link_id = ?").get(id) as { data: string } | undefined;
+    return row ? parseJson<Record<string, unknown>>(row.data, {}) : null;
+  }
+
+  listLinks(opts: { findingId?: string; status?: string } = {}): Array<Record<string, unknown>> {
+    let rows: Array<{ data: string }>;
+    if (opts.findingId) {
+      rows = this.db.prepare("SELECT data FROM finding_links WHERE from_finding = ? OR to_finding = ? ORDER BY created_at").all(opts.findingId, opts.findingId) as Array<{ data: string }>;
+    } else if (opts.status) {
+      rows = this.db.prepare("SELECT data FROM finding_links WHERE status = ? ORDER BY created_at").all(opts.status) as Array<{ data: string }>;
+    } else {
+      rows = this.db.prepare("SELECT data FROM finding_links ORDER BY created_at").all() as Array<{ data: string }>;
+    }
+    const out = rows.map((r) => parseJson<Record<string, unknown>>(r.data, {}));
+    return opts.status && opts.findingId ? out.filter((l) => l.status === opts.status) : out;
+  }
+
+  deleteLink(id: string): boolean {
+    const info = this.db.prepare("DELETE FROM finding_links WHERE link_id = ?").run(id);
+    return Number(info.changes) > 0;
+  }
+
   // ---- snapshot / export --------------------------------------------------------
   buildSnapshot(extra: {
     project: Record<string, unknown>;
@@ -746,8 +796,9 @@ export class Store {
     const sessions = this.listSessions();
     const tasks = this.listTasks();
     const findings = this.listFindings();
+    const findingLinks = this.listLinks();
     const documents: Record<string, unknown> = {};
-    for (const kind of ["methodology", "applicationMap", "hypotheses", "coverage", "knowledge", "learning", "tools", "output", "outputKnowledge", "outputGlossary"]) {
+    for (const kind of ["methodology", "applicationMap", "hypotheses", "coverage", "knowledge", "learning", "tools", "output", "outputKnowledge", "outputGlossary", "findingChains"]) {
       const doc = this.getDoc(kind);
       if (doc !== null) documents[kind] = doc;
     }
@@ -770,6 +821,7 @@ export class Store {
       locks: this.listLocks(),
       openConflicts: this.listConflicts("open"),
       findings,
+      findingLinks,
       documents,
       nextActions: extra.nextActions ?? null,
       learningMode: (documents.learning as { project?: { enabled?: boolean } } | undefined)?.project?.enabled ?? false,

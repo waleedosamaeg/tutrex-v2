@@ -28,7 +28,12 @@ proxy exports, or any bulk findings list needing review before recording.
 5. Identify coverage the scan did **not** provide (auth logic, business
    rules, manual hypotheses) and propose follow-up tasks — scanners miss
    application-specific issues by design.
-6. Summarize counts and disposition reasons for the report trail.
+6. Check finding correlation: creating each suspected finding prints
+   deterministic link suggestions (`tutrex findings links`). Load the
+   `finding-correlation` skill to confirm/reject them with rationale —
+   bulk imports often reveal chains (disclosure → IDOR, SSRF → internal)
+   that no single scanner item shows alone. Never bulk-accept suggestions.
+7. Summarize counts and disposition reasons for the report trail.
 
 ## Expected outputs
 

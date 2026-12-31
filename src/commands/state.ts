@@ -13,6 +13,8 @@ import { currentNextActions } from "../state/project.js";
 import { SESSION_STATUSES, serializeSession, serializeTask } from "../state/store.js";
 import { computeNextActions } from "../methodology.js";
 import { redactSecrets } from "../redact.js";
+import { analyzeFindingGraph } from "../chains.js";
+import type { Finding, FindingLink } from "../intel.js";
 
 function csvOrList(ctx: CmdCtx, name: string): string[] {
   return optList(ctx, name, true);
@@ -60,9 +62,30 @@ export function cmdResume(ctx: CmdCtx): void {
       sessions: p.store.listSessions().map(serializeSession),
       openConflicts: snapshot.openConflicts,
       locks: snapshot.locks,
-      findingsSummary: {
-        total: (snapshot.findings as unknown[]).length,
-      },
+      findingsSummary: (() => {
+        const allFindings = snapshot.findings as unknown as Finding[];
+        const allLinks = ((snapshot.findingLinks as unknown[]) ?? []) as unknown as FindingLink[];
+        const graph = analyzeFindingGraph(allFindings, allLinks);
+        const suspectedKeystone = graph.keystones.find((k) => k.suspected && graph.chains.some((c) => c.path.includes(k.findingId)))
+          ?? graph.keystones[0] ?? null;
+        return {
+          total: allFindings.length,
+          byStatus: allFindings.reduce<Record<string, number>>((acc, f) => {
+            acc[String(f.status)] = (acc[String(f.status)] ?? 0) + 1;
+            return acc;
+          }, {}),
+          links: allLinks.length,
+          pendingSuggestions: graph.pendingSuggestions,
+          confirmedChains: graph.confirmedChains,
+          candidateChains: graph.candidateChains,
+          topKeystone: suspectedKeystone?.findingId ?? null,
+          topChains: graph.chains.slice(0, 3).map((c) => ({
+            path: c.path, status: c.status, confidence: c.confidence,
+            combinedSeverityCandidate: c.combinedSeverityCandidate, reachable: c.reachable,
+          })),
+          ruledOut: allFindings.filter((f) => ["false-positive", "rejected"].includes(String(f.status))).length,
+        };
+      })(),
       lastCheckpointAt: snapshot.lastCheckpointAt,
       recentEvents: events.map((e) => ({ seq: e.seq, type: e.type, taskId: e.task_id, sessionId: e.session_id, at: e.created_at })),
       nextActions: snapshot.nextActions,
@@ -89,6 +112,22 @@ export function cmdResume(ctx: CmdCtx): void {
       "## Open conflicts / locks",
       `- conflicts: ${(snapshot.openConflicts as unknown[])!.length}`,
       ...((snapshot.locks as Array<Record<string, unknown>>).map((l) => `- lock ${String(l.resource_key)} (${String(l.mode)}) held by ${String(l.session_id)} until ${String(l.expires_at)}`)),
+      "",
+      "## Findings intelligence (graph)",
+      (() => {
+        const s = bundle.findingsSummary as {
+          total: number; links: number; pendingSuggestions: number; confirmedChains: number;
+          candidateChains: number; topKeystone: string | null; ruledOut: number;
+          topChains: Array<{ path: string[]; status: string; confidence: number; combinedSeverityCandidate: string; reachable: boolean }>;
+        };
+        if (!s.total) return "- no findings recorded yet";
+        const lines = [
+          `- ${s.total} finding(s) · ${s.links} link(s) · ${s.pendingSuggestions} suggested link(s) pending · ${s.confirmedChains} confirmed / ${s.candidateChains} candidate chain(s) · ${s.ruledOut} ruled out`,
+        ];
+        if (s.topKeystone) lines.push(`- keystone to validate first: ${s.topKeystone} (see \`tutrex findings chains\`)`);
+        for (const c of s.topChains) lines.push(`- chain (${c.status}, candidate ${c.combinedSeverityCandidate}, conf ${c.confidence}${c.reachable ? "" : ", unreachable from anonymous"}): ${c.path.join(" -> ")}`);
+        return lines.join("\n");
+      })(),
       "",
       `## Last checkpoint: ${String(snapshot.lastCheckpointAt ?? "(never)")}`,
       "",

@@ -4,6 +4,39 @@ All notable changes to TUTREX are documented here.
 
 ## [1.2.0] — 2026-12-31
 
+### Finding Graph & Attack-Chain Intelligence
+
+- Findings can now be **linked** into a persistent graph (SQLite migration
+  v3 `finding_links`, snapshot restore included): `enables`,
+  `same-root-cause`, `duplicate-of`, `amplifies-impact`, `mitigates`,
+  `related-to` edges with suggested/confirmed/rejected status, confidence,
+  rationale, and evidence refs. Confirming a link requires a rationale.
+- Findings gained optional enrichment: `kind`, `tags`, `cwe`, `owasp`,
+  `endpoint`, `parameter`, `observedAsRole`, and canonical capability
+  fields `preconditions`/`grants` (English + Arabic aliases normalize to one
+  vocabulary). Creating a finding prints **deterministic link suggestions**
+  (precondition↔grant match, identical root cause, duplicate title+asset,
+  same CWE+asset, shared hypothesis/tag/component, same endpoint), stored
+  as `suggested` — the tool proposes, the agent/human decides.
+- New CLI: `findings link|links|suggest|related|chains|chain|context`.
+  `chains` derives attack chains (confirmed only when every node passes the
+  evidence gate and every hop is confirmed — otherwise candidate, never
+  laundered), keystones, precondition gaps, enables cycles, root-cause
+  clusters, known motifs, reachability from a declared starting state, and
+  a transparent combined-severity candidate. Chains can be pinned as
+  durable assessments; `context` returns a bounded per-asset/task pack
+  (findings, links, chains, open hypotheses, ruled-out dead ends).
+- Agent awareness surfaces: `resume` and `CURRENT_STATUS` show graph
+  intelligence (pending suggestions, chains, keystone, ruled-out);
+  `plan next` prioritizes validating a suspected keystone and reviewing
+  pending suggestions; `findings show/update` print related graph state;
+  reports gain attack-chain sections (technical/executive/remediation/
+  retest/progress) with keystone-first remediation ordering.
+- New bundled skill **`finding-correlation`** (+ `/chains`, `/context`
+  commands; triage/reviewer/planner/report-writer/primary-agent guidance
+  updated): decide suggestions with rationale, challenge candidate chains,
+  validate keystones first, record dead ends.
+
 ### Startup update notice
 
 - Installed clients now check silently for a newer release when a

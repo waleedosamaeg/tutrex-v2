@@ -30,7 +30,12 @@ confidence needs independent challenge. The quality-reviewer subagent uses it.
 5. Recommend disposition per finding: promote (gate passed + watcher
    review), hold (named missing evidence), reject (with reason), or
    merge-as-duplicate. Record via CLI updates (`--promote` only on pass).
-6. Hypotheses follow the same discipline: `confirmed` requires evidence;
+6. Review the finding graph (`tutrex findings chains`, `finding-correlation`
+   skill): every suggested link needs an explicit confirm/reject decision,
+   chains are confirmed only when all nodes are validated AND all hops are
+   confirmed, and combined-severity candidates are reviewer judgments —
+   never let a chain launder a suspected node into a confirmed impact.
+7. Hypotheses follow the same discipline: `confirmed` requires evidence;
    contradicting evidence must be recorded, not hidden.
 
 ## Expected outputs

@@ -3,7 +3,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { checkScope, parseScope } from "./scope.js";
 import { computeNextActions } from "./methodology.js";
-import { evaluateFindingGate, hypothesisPriority, type Finding } from "./intel.js";
+import { evaluateFindingGate, hypothesisPriority, normalizeCapability, suggestLinksFor, type Finding } from "./intel.js";
+import { analyzeFindingGraph } from "./chains.js";
 import { validateSkillDir } from "./skills/library.js";
 import { effectiveLearning, recordProgress, defaultLearningDoc } from "./learning.js";
 import { Store } from "./state/store.js";
@@ -71,6 +72,27 @@ pending: []
   const bad: Finding = { ...good, id: "F-2", evidenceRefs: [], reproductionSteps: [], affectedAsset: "evil.test" };
   const gateBad = evaluateFindingGate(bad, scope, [bad, good]);
   check("finding gate rejects unevidenced/out-of-scope", !gateBad.passed, `missing=${gateBad.missing.join(",")}`);
+
+  // Finding graph: capability normalization, deterministic suggestion, chain honesty
+  check("capability alias normalization (ar/en)", normalizeCapability("جلسة مصادقة") === "authenticated-session" && normalizeCapability("Object IDs known") === "object-ids-known", normalizeCapability("جلسة مصادقة"));
+  const chainA: Finding = {
+    id: "F-chain-a", title: "Errors disclose order identifiers", affectedAsset: "example.com", description: "d",
+    evidenceRefs: [], reproductionSteps: [], impact: "ids leaked", severity: "low", severityRationale: "info alone",
+    confidence: 0.7, status: "suspected", remediation: "generic errors", grants: ["object-ids-known"],
+  };
+  const chainB: Finding = {
+    ...chainA, id: "F-chain-b", title: "IDOR on orders", severity: "medium", severityRationale: "bola",
+    cwe: "CWE-639", preconditions: ["object-ids-known"], grants: ["token-of-other-user"],
+  };
+  const suggestions = suggestLinksFor(chainB, [chainA]);
+  check("precondition-match suggestion detected", suggestions.some((s) => s.fromFindingId === "F-chain-a" && s.toFindingId === "F-chain-b" && s.type === "enables"), JSON.stringify(suggestions.map((s) => s.suggestedByRule)));
+  const graph = analyzeFindingGraph([chainA, chainB], suggestions.map((s, i) => ({
+    id: `LNK-eval-${i}`, fromFindingId: s.fromFindingId, toFindingId: s.toFindingId, type: s.type,
+    status: "suggested" as const, confidence: s.confidence, rationale: s.rationale, evidenceRefs: [], createdAt: "", updatedAt: "",
+  })));
+  check("suspected nodes keep chain candidate (no laundering)", graph.candidateChains >= 1 && graph.confirmedChains === 0, `confirmed=${graph.confirmedChains} candidate=${graph.candidateChains}`);
+  check("keystone surfaces suspected grantor first", graph.keystones[0]?.findingId === "F-chain-a" && graph.keystones[0].suspected === true, graph.keystones[0]?.findingId ?? "none");
+  check("idor motif detected", graph.motifs.some((m) => m.name === "idor-enablement"), graph.motifs.map((m) => m.name).join(","));
 
   // Hypothesis prioritization
   const p1 = hypothesisPriority({ confidence: 0.9, risk: { impact: 5, likelihood: 4 }, validationCost: 1 });

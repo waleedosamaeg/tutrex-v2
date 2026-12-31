@@ -165,6 +165,8 @@ function rebuildFromSnapshot(store: Store, snap: Record<string, unknown>): void 
   }
   const findings = Array.isArray(snap.findings) ? (snap.findings as Array<Record<string, unknown>>) : [];
   for (const f of findings) store.upsertFinding(f);
+  const findingLinks = Array.isArray(snap.findingLinks) ? (snap.findingLinks as Array<Record<string, unknown>>) : [];
+  for (const l of findingLinks) store.upsertLink(l);
 }
 
 export function currentNextActions(ctx: ProjectContext): NextActions {
@@ -178,6 +180,7 @@ export function currentNextActions(ctx: ProjectContext): NextActions {
     hypotheses: (ctx.store.getDoc<Array<Record<string, unknown>>>("hypotheses") ?? []),
     coverage: (ctx.store.getDoc<{ domains?: Array<Record<string, unknown>> }>("coverage") ?? { domains: [] }),
     findings: ctx.store.listFindings(),
+    links: ctx.store.listLinks(),
   };
   return computeNextActions(snapshotLike as unknown as Parameters<typeof computeNextActions>[0]);
 }

@@ -1,5 +1,7 @@
 import type { NextActions } from "../methodology.js";
 import { openCodeDocsNote } from "./statusText.js";
+import { analyzeFindingGraph } from "../chains.js";
+import type { Finding, FindingLink } from "../intel.js";
 
 function str(v: unknown, fallback = "—"): string {
   return v === undefined || v === null || v === "" ? fallback : String(v);
@@ -42,6 +44,11 @@ export function renderStatusMarkdown(snapshot: Record<string, unknown>): string 
   lines.push("");
   lines.push("## Findings");
   lines.push(`- Total: ${findings.length} · Confirmed/validated: ${findings.filter((f) => ["confirmed", "validated"].includes(String(f.status))).length} · Suspected/unverified: ${findings.filter((f) => ["observed", "suspected"].includes(String(f.status))).length}`);
+  const graphLinks = ((snapshot.findingLinks as unknown[]) ?? []) as unknown as FindingLink[];
+  if (findings.length || graphLinks.length) {
+    const graph = analyzeFindingGraph(findings as unknown as Finding[], graphLinks);
+    lines.push(`- Graph: ${graphLinks.length} link(s) · ${graph.pendingSuggestions} suggested pending · ${graph.confirmedChains} confirmed / ${graph.candidateChains} candidate chain(s)${graph.keystones[0] ? ` · keystone: ${graph.keystones[0].findingId}` : ""}`);
+  }
   lines.push("");
   lines.push("## Coordination");
   lines.push(`- Open conflicts: ${conflicts.length} · Active locks: ${locks.length}`);

@@ -1,0 +1,5 @@
+{
+  "expectContains": ["suggested", "chain", "keystone"],
+  "maxBytes": 16000,
+  "requiredName": "Finding Correlation"
+}

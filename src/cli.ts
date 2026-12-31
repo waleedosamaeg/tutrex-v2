@@ -15,6 +15,7 @@ import {
 } from "./commands/state.js";
 import {
   cmdFindingsCreate, cmdFindingsList, cmdFindingsShow, cmdFindingsUpdate, cmdFindingsValidate,
+  cmdFindingsLink, cmdFindingsLinks, cmdFindingsSuggest, cmdFindingsRelated, cmdFindingsChains, cmdFindingsChain, cmdFindingsContext,
   cmdHypothesesCreate, cmdHypothesesList, cmdHypothesesUpdate,
   cmdAppmapShow, cmdAppmapUpdate, cmdAppmapAdd,
   cmdCoverageList, cmdCoverageSet,
@@ -115,10 +116,17 @@ Application intelligence, findings, learning, reporting:
   appmap show [--json] | appmap update --file <patch.json|-> | appmap add --section <s> --name <n> [--verified] [--evidence <refs>]
   hypotheses create --id <id> --description <d> [--component <c>] [--property <p>] [--rationale <r>] [--confidence 0..1] [--impact 1..5] [--likelihood 1..5] [--cost 1..5] [--validation <text>] [--completion-criteria <text>] [--evidence <refs>] [--precondition <p>] [--approval <a>]
   hypotheses list [--status <s>] [--json] | hypotheses update <id> --status <s> [--evidence <refs>] [--assessment <text>]
-  findings create --id <id> --title <t> --asset <a> [--description <d>] [--impact <i>] [--severity info|low|medium|high|critical] [--severity-rationale <r>] [--confidence 0..1] [--status suspected] [--evidence <refs>] [--reproduction <step>] [--remediation <r>] [--root-cause <r>] [--hypothesis <id>]
-  findings list [--status <s>] [--json] | findings show <id>
-  findings update <id> [--status <s>] [--evidence <refs>] [--reproduction <step>] [--retest-status <s>]
+  findings create --id <id> --title <t> --asset <a> [--description <d>] [--impact <i>] [--severity info|low|medium|high|critical] [--severity-rationale <r>] [--confidence 0..1] [--status suspected] [--evidence <refs>] [--reproduction <step>] [--remediation <r>] [--root-cause <r>] [--hypothesis <id>] [--kind vulnerability|weakness|misconfiguration|information-disclosure|hardening|observation] [--tag <t>] [--cwe <CWE-x>] [--owasp <ref>] [--endpoint <path>] [--parameter <p>] [--role <observed-as>] [--precondition <capability>] [--grants <capability>] [--link F-001:enables[:confirmed]] [--requires F-001] [--link-rationale <r>]
+  findings list [--status <s>] [--json] | findings show <id>   (show includes related graph info)
+  findings update <id> [--status <s>] [--evidence <refs>] [--reproduction <step>] [--retest-status <s>] [--tag <t>] [--precondition <c>] [--grants <c>] [--cwe <id>] [--endpoint <path>]
   findings validate <id> [--promote] [--json]   Evidence gate + report-quality scorecard.
+  findings link <from> --to <to> [--type enables|same-root-cause|duplicate-of|amplifies-impact|mitigates|related-to] [--status suggested|confirmed] [--confidence 0..1] [--rationale <r>] [--evidence <refs>]
+  findings links [--finding <id>] [--status suggested|confirmed|rejected] [--json] | findings links --accept <link-id> [--rationale <r>] | --reject <link-id> [--note <n>] | --remove <link-id>
+  findings suggest [--json]   Regenerate deterministic link suggestions for all findings (recorded as suggested).
+  findings related <id> [--json]   Inbound/outbound links, chains through this finding, motifs.
+  findings chains [--from anonymous|authenticated] [--status confirmed|candidate] [--json]   Derived attack chains, keystones, gaps, cycles, motifs, clusters.
+  findings chain list [--json] | chain show <id> | chain pin --id <CH> --path F-001,F-002[...] [--title <t>] [--assessment <a>] [--suggest-links]
+  findings context [--asset <a>] [--component <c>] [--task <id>] [--json]   Bounded context pack: findings/links/chains/hypotheses/ruled-out for an asset or task.
   coverage list [--json] | coverage set <domain-id> --status <s> [--reason <r>] [--evidence <refs>] [--finding <id>] [--remaining-work <w>]
   knowledge list [--json] | knowledge add --id <id> --title <t> --publisher <p> --url <u> [--topic <t>] [--trust <class>] [--version <v>] [--skill <ids>] | knowledge verify <id>
   learning show [--session <id>] [--task <id>] [--json]
@@ -337,7 +345,14 @@ async function main(argv: string[]): Promise<number> {
       else if (sub === "show") cmdFindingsShow(tail);
       else if (sub === "update") cmdFindingsUpdate(tail);
       else if (sub === "validate") cmdFindingsValidate(tail);
-      else throw new TutrexError(`unknown findings subcommand "${sub}" (create|list|show|update|validate)`, "E_USAGE", EXIT.USAGE);
+      else if (sub === "link") cmdFindingsLink(tail);
+      else if (sub === "links" || sub === "suggestions") cmdFindingsLinks(tail);
+      else if (sub === "suggest") cmdFindingsSuggest(tail);
+      else if (sub === "related") cmdFindingsRelated(tail);
+      else if (sub === "chains") cmdFindingsChains(tail);
+      else if (sub === "chain") cmdFindingsChain(tail);
+      else if (sub === "context") cmdFindingsContext(tail);
+      else throw new TutrexError(`unknown findings subcommand "${sub}" (create|list|show|update|validate|link|links|suggest|related|chains|chain|context)`, "E_USAGE", EXIT.USAGE);
       break;
     case "coverage":
       if (sub === "list" || sub === "") cmdCoverageList(tail);

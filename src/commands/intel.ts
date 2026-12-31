@@ -7,10 +7,13 @@ import { withProject, opt, optList, has, pos, requireArg, print, type CmdCtx } f
 import { openProject, exportProjectState } from "../state/project.js";
 import {
   FINDING_STATUSES, SEVERITIES, evaluateFindingGate, reportQualityScorecard,
+  FINDING_KINDS, LINK_TYPES, LINK_STATUSES, normalizeCapabilities, validateLinkInput,
+  linkIdFor, suggestLinksFor, suggestAllLinks,
   HYPOTHESIS_STATUSES, hypothesisPriority, validateHypothesisInput,
   COVERAGE_STATUSES, seedCoverage, emptyApplicationMap, mergeApplicationMap, APPMAP_SECTIONS,
-  type Finding, type Hypothesis,
+  type Finding, type FindingLink, type Hypothesis,
 } from "../intel.js";
+import { analyzeFindingGraph, evaluateChainPath } from "../chains.js";
 import { seedKnowledge, validateKnowledgeInput, type KnowledgeSource } from "../knowledge.js";
 import { defaultLearningDoc, effectiveLearning, recordProgress, explainFromRecords, LEARNING_LEVELS, type LearningDoc, type LearningLevel } from "../learning.js";
 import { generateReport, type ReportType } from "../report.js";
@@ -18,6 +21,38 @@ import { parseJsonSafe } from "./jsonsafe.js";
 
 function findingFromStore(raw: Record<string, unknown>): Finding {
   return raw as unknown as Finding;
+}
+
+function linkFromStore(raw: Record<string, unknown>): FindingLink {
+  return raw as unknown as FindingLink;
+}
+
+function persistSuggestedLinks(
+  p: ReturnType<typeof openProject>,
+  suggestions: ReturnType<typeof suggestLinksFor>,
+  sessionId?: string,
+  taskId?: string,
+): FindingLink[] {
+  const created: FindingLink[] = [];
+  for (const s of suggestions.slice(0, 10)) {
+    const link = validateLinkInput({
+      id: linkIdFor(s.fromFindingId, s.toFindingId, s.type),
+      fromFindingId: s.fromFindingId,
+      toFindingId: s.toFindingId,
+      type: s.type,
+      status: "suggested",
+      confidence: s.confidence,
+      rationale: s.rationale,
+      suggestedByRule: s.suggestedByRule,
+      createdBySession: sessionId ?? null,
+      createdByTask: taskId ?? null,
+    });
+    if (p.store.getLink(link.id)) continue;
+    p.store.upsertLink(link as unknown as Record<string, unknown>);
+    p.store.recordEvent("FindingLinkSuggested", { linkId: link.id, from: link.fromFindingId, to: link.toFindingId, type: link.type, rule: s.suggestedByRule, confidence: s.confidence }, { taskId });
+    created.push({ ...link, createdAt: nowIso(), updatedAt: nowIso() });
+  }
+  return created;
 }
 
 export function cmdFindingsCreate(ctx: CmdCtx): void {
@@ -28,9 +63,27 @@ export function cmdFindingsCreate(ctx: CmdCtx): void {
   if (!(SEVERITIES as readonly string[]).includes(severity)) throw new TutrexError(`severity must be one of ${SEVERITIES.join(", ")}`, "E_VALIDATION");
   const status = (opt(ctx, "status") ?? "suspected") as Finding["status"];
   if (!(FINDING_STATUSES as readonly string[]).includes(status)) throw new TutrexError(`status must be one of ${FINDING_STATUSES.join(", ")}`, "E_VALIDATION");
+  const kind = opt(ctx, "kind");
+  if (kind && !(FINDING_KINDS as readonly string[]).includes(kind)) throw new TutrexError(`kind must be one of ${FINDING_KINDS.join(", ")}`, "E_VALIDATION");
   const confidence = Number(opt(ctx, "confidence") ?? 0.5);
+  const preconditions = normalizeCapabilities([...optList(ctx, "precondition"), ...optList(ctx, "preconditions")]);
+  const grants = normalizeCapabilities([...optList(ctx, "grants"), ...optList(ctx, "grant")]);
+  const tags = [...new Set(optList(ctx, "tag").map((t) => t.toLowerCase()))];
+  // Explicit links: --link F-001:enables[:confirmed] (from this finding) / --requires F-001 (F-001 enables this).
+  const explicitLinks: Array<{ otherId: string; type: string; confirmed: boolean; requires: boolean }> = [];
+  for (const entry of optList(ctx, "link", false)) {
+    const parts = entry.split(":").map((x) => x.trim()).filter(Boolean);
+    if (parts.length < 2) throw new TutrexError(`--link expects <finding-id>:<type>[:confirmed], got "${entry}"`, "E_USAGE", EXIT.USAGE);
+    explicitLinks.push({ otherId: parts[0], type: parts[1], confirmed: parts[2] === "confirmed", requires: false });
+  }
+  for (const req of optList(ctx, "requires")) explicitLinks.push({ otherId: req, type: "enables", confirmed: false, requires: true });
   withProject((p) => {
     if (p.store.getFinding(id)) throw new TutrexError(`finding "${id}" already exists`, "E_CONFLICT", EXIT.CONFLICT);
+    for (const el of explicitLinks) {
+      if (el.otherId === id) throw new TutrexError("a finding cannot link to itself", "E_VALIDATION");
+      if (!p.store.getFinding(el.otherId)) throw new TutrexError(`linked finding "${el.otherId}" does not exist`, "E_NOT_FOUND");
+      if (!(LINK_TYPES as readonly string[]).includes(el.type)) throw new TutrexError(`link type must be one of ${LINK_TYPES.join(", ")}`, "E_VALIDATION");
+    }
     const finding: Finding = {
       id, title, affectedAsset: asset,
       component: opt(ctx, "component"),
@@ -47,6 +100,15 @@ export function cmdFindingsCreate(ctx: CmdCtx): void {
       remediation: opt(ctx, "remediation") ?? "",
       retestStatus: opt(ctx, "retest-status"),
       hypothesisId: opt(ctx, "hypothesis"),
+      kind,
+      tags: tags.length ? tags : undefined,
+      cwe: opt(ctx, "cwe"),
+      owasp: opt(ctx, "owasp"),
+      endpoint: opt(ctx, "endpoint"),
+      parameter: opt(ctx, "parameter"),
+      observedAsRole: opt(ctx, "role"),
+      preconditions: preconditions.length ? preconditions : undefined,
+      grants: grants.length ? grants : undefined,
       createdAt: nowIso(), updatedAt: nowIso(),
     };
     if (status === "confirmed") {
@@ -58,8 +120,46 @@ export function cmdFindingsCreate(ctx: CmdCtx): void {
     p.store.upsertFinding(finding as unknown as Record<string, unknown>);
     p.store.recordEvent("FindingCreated", { findingId: id, severity, status }, { taskId: opt(ctx, "task") });
     console.log(`Finding ${id} recorded as "${status}".${status === "suspected" || status === "observed" ? " It is NOT a confirmed vulnerability until the evidence gate passes." : ""}`);
+
+    const sessionId = opt(ctx, "session");
+    const taskId = opt(ctx, "task");
+    const linkRationale = opt(ctx, "link-rationale") ?? "";
+    let knownLinks = p.store.listLinks().map(linkFromStore);
+    for (const el of explicitLinks) {
+      const from = el.requires ? el.otherId : id;
+      const to = el.requires ? id : el.otherId;
+      const link = validateLinkInput({
+        id: linkIdFor(from, to, el.type),
+        fromFindingId: from, toFindingId: to, type: el.type,
+        status: el.confirmed ? "confirmed" : "suggested",
+        confidence: Number(opt(ctx, "link-confidence") ?? 0.7),
+        rationale: linkRationale || `explicitly linked at creation of ${id}`,
+        evidenceRefs: optList(ctx, "evidence"),
+        createdBySession: sessionId ?? null, createdByTask: taskId ?? null,
+      });
+      if (!p.store.getLink(link.id)) {
+        p.store.upsertLink(link as unknown as Record<string, unknown>);
+        p.store.recordEvent(el.confirmed ? "FindingLinkConfirmed" : "FindingLinkSuggested", { linkId: link.id, from, to, type: el.type, explicit: true }, { taskId });
+        knownLinks = [...knownLinks, { ...link, createdAt: nowIso(), updatedAt: nowIso() }];
+      }
+    }
+
+    const others = p.store.listFindings().map(findingFromStore).filter((f) => f.id !== id);
+    const created = persistSuggestedLinks(p, suggestLinksFor(finding, others, knownLinks), sessionId, taskId);
+    if (created.length) {
+      console.log(`\nPossible links detected (status=suggested — review, then \`tutrex findings links --accept <id>\` or --reject):`);
+      for (const l of created) {
+        console.log(`- ${l.id}: ${l.fromFindingId} --${l.type}--> ${l.toFindingId} (rule: ${l.suggestedByRule ?? "?"}, confidence ${l.confidence}) — ${l.rationale}`);
+      }
+    }
+    const grantedElsewhere = new Set(others.flatMap((f) => normalizeCapabilities(f.grants ?? [])));
+    const unmatched = preconditions.filter((c) => !grantedElsewhere.has(c) && c !== "anonymous" && c !== "authenticated-session");
+    if (unmatched.length && !created.some((l) => l.toFindingId === id && l.type === "enables")) {
+      console.log(`Note: precondition(s) not yet granted by any recorded finding: ${unmatched.join(", ")} — this may be a gap worth a hypothesis (\`tutrex hypotheses create\`).`);
+    }
   });
 }
+
 
 export function cmdFindingsList(ctx: CmdCtx): void {
   withProject((p) => {
@@ -72,13 +172,37 @@ export function cmdFindingsList(ctx: CmdCtx): void {
   });
 }
 
+function relatedFor(p: ReturnType<typeof openProject>, id: string) {
+  const findings = p.store.listFindings().map(findingFromStore);
+  const linkList = p.store.listLinks().map(linkFromStore);
+  const analysis = analyzeFindingGraph(findings, linkList);
+  return {
+    finding: findings.find((x) => x.id === id) ?? null,
+    inbound: linkList.filter((l) => l.toFindingId === id),
+    outbound: linkList.filter((l) => l.fromFindingId === id),
+    chainsThrough: analysis.chains.filter((c) => c.path.includes(id)),
+    keystone: analysis.keystones.find((k) => k.findingId === id) ?? null,
+    motifs: analysis.motifs.filter((m) => m.findingIds.includes(id)),
+    pendingSuggestions: linkList.filter((l) => l.status === "suggested" && (l.fromFindingId === id || l.toFindingId === id)),
+  };
+}
+
 export function cmdFindingsShow(ctx: CmdCtx): void {
   const id = requireArg(ctx, 0, "finding id");
   withProject((p) => {
     const f = p.store.getFinding(id);
     if (!f) throw new TutrexError(`unknown finding "${id}"`, "E_NOT_FOUND");
-    if (ctx.json) print(ctx, "", f);
-    else console.log(JSON.stringify(f, null, 2));
+    if (ctx.json) { print(ctx, "", f); return; }
+    console.log(JSON.stringify(f, null, 2));
+    const rel = relatedFor(p, id);
+    if (rel.outbound.length || rel.inbound.length || rel.chainsThrough.length || rel.motifs.length) {
+      console.log("\nRelated (finding graph):");
+      for (const l of rel.outbound) console.log(`- out ${l.id}: --${l.type}--> ${l.toFindingId} [${l.status}/${l.confidence}] ${l.rationale}`);
+      for (const l of rel.inbound) console.log(`- in  ${l.id}: ${l.fromFindingId} --${l.type}--> [${l.status}/${l.confidence}] ${l.rationale}`);
+      for (const c of rel.chainsThrough) console.log(`- chain (${c.status}, combined candidate ${c.combinedSeverityCandidate}, confidence ${c.confidence}${c.reachable ? "" : ", NOT reachable from anonymous"}): ${c.path.join(" -> ")}`);
+      for (const m of rel.motifs) console.log(`- motif ${m.name}: ${m.rationale}`);
+      if (rel.keystone) console.log(`- keystone score ${rel.keystone.score} across ${rel.keystone.chains} chain(s)`);
+    }
   });
 }
 
@@ -100,6 +224,22 @@ export function cmdFindingsUpdate(ctx: CmdCtx): void {
     if (opt(ctx, "root-cause")) updated.rootCause = opt(ctx, "root-cause");
     if (opt(ctx, "retest-status")) updated.retestStatus = opt(ctx, "retest-status");
     if (opt(ctx, "confidence") !== undefined) updated.confidence = Number(opt(ctx, "confidence"));
+    if (opt(ctx, "cwe")) updated.cwe = opt(ctx, "cwe");
+    if (opt(ctx, "owasp")) updated.owasp = opt(ctx, "owasp");
+    if (opt(ctx, "endpoint")) updated.endpoint = opt(ctx, "endpoint");
+    if (opt(ctx, "parameter")) updated.parameter = opt(ctx, "parameter");
+    if (opt(ctx, "role")) updated.observedAsRole = opt(ctx, "role");
+    if (opt(ctx, "kind")) {
+      if (!(FINDING_KINDS as readonly string[]).includes(opt(ctx, "kind") as string)) throw new TutrexError(`kind must be one of ${FINDING_KINDS.join(", ")}`, "E_VALIDATION");
+      updated.kind = opt(ctx, "kind");
+    }
+    if (opt(ctx, "hypothesis")) updated.hypothesisId = opt(ctx, "hypothesis");
+    const newTags = optList(ctx, "tag");
+    if (newTags.length) updated.tags = [...new Set([...(updated.tags ?? []), ...newTags.map((t) => t.toLowerCase())])];
+    const newPre = normalizeCapabilities([...optList(ctx, "precondition"), ...optList(ctx, "preconditions")]);
+    if (newPre.length) updated.preconditions = normalizeCapabilities([...(updated.preconditions ?? []), ...newPre]);
+    const newGrants = normalizeCapabilities([...optList(ctx, "grants"), ...optList(ctx, "grant")]);
+    if (newGrants.length) updated.grants = normalizeCapabilities([...(updated.grants ?? []), ...newGrants]);
     const ev = optList(ctx, "evidence");
     if (ev.length) updated.evidenceRefs = [...new Set([...(updated.evidenceRefs ?? []), ...ev])];
     const repro = optList(ctx, "reproduction", false);
@@ -115,6 +255,13 @@ export function cmdFindingsUpdate(ctx: CmdCtx): void {
     p.store.upsertFinding(updated as unknown as Record<string, unknown>);
     p.store.recordEvent("FindingUpdated", { findingId: id, status: updated.status }, { taskId: opt(ctx, "task") });
     console.log(`Finding ${id} updated (status ${updated.status}).`);
+    const rel = relatedFor(p, id);
+    if (rel.pendingSuggestions.length) {
+      console.log(`Pending suggested link(s) for ${id}: ${rel.pendingSuggestions.map((l) => l.id).join(", ")} — review with \`tutrex findings links --status suggested\`.`);
+    }
+    for (const c of rel.chainsThrough.slice(0, 3)) {
+      console.log(`Chain (${c.status}, combined candidate ${c.combinedSeverityCandidate}): ${c.path.join(" -> ")}`);
+    }
   });
 }
 
@@ -142,6 +289,275 @@ export function cmdFindingsValidate(ctx: CmdCtx): void {
     for (const s of scorecard) console.log(`- ${s.criterion}: ${s.score ? "met" : "not met"} (${s.note})`);
     if (gate.passed && !has(ctx, "promote")) console.log("\nRun with --promote to mark this finding validated (still requires your review before confirmed).");
     if (!gate.passed) process.exitCode = 1;
+  });
+}
+
+export function cmdFindingsLink(ctx: CmdCtx): void {
+  const from = opt(ctx, "from") ?? requireArg(ctx, 0, "source finding id");
+  const to = opt(ctx, "to") ?? requireArg(ctx, 1, "target finding id (--to)");
+  const type = opt(ctx, "type") ?? "enables";
+  if (!(LINK_TYPES as readonly string[]).includes(type)) throw new TutrexError(`link type must be one of ${LINK_TYPES.join(", ")}`, "E_VALIDATION");
+  const status = opt(ctx, "status") ?? "suggested";
+  if (!(LINK_STATUSES as readonly string[]).includes(status)) throw new TutrexError(`link status must be one of ${LINK_STATUSES.join(", ")}`, "E_VALIDATION");
+  withProject((p) => {
+    if (!p.store.getFinding(from)) throw new TutrexError(`unknown finding "${from}"`, "E_NOT_FOUND");
+    if (!p.store.getFinding(to)) throw new TutrexError(`unknown finding "${to}"`, "E_NOT_FOUND");
+    const link = validateLinkInput({
+      id: opt(ctx, "id"),
+      fromFindingId: from, toFindingId: to, type, status,
+      confidence: Number(opt(ctx, "confidence") ?? 0.5),
+      rationale: opt(ctx, "rationale") ?? "",
+      evidenceRefs: optList(ctx, "evidence"),
+      suggestedByRule: opt(ctx, "rule"),
+      createdBySession: opt(ctx, "session") ?? null,
+      createdByTask: opt(ctx, "task") ?? null,
+    });
+    if (p.store.getLink(link.id)) throw new TutrexError(`link "${link.id}" already exists`, "E_CONFLICT", EXIT.CONFLICT);
+    const dup = p.store.listLinks().map(linkFromStore).find((l) => l.fromFindingId === link.fromFindingId && l.toFindingId === link.toFindingId && l.type === link.type);
+    if (dup) throw new TutrexError(`link ${link.fromFindingId} --${link.type}--> ${link.toFindingId} already exists as ${dup.id} [${dup.status}]`, "E_CONFLICT", EXIT.CONFLICT);
+    p.store.upsertLink(link as unknown as Record<string, unknown>);
+    p.store.recordEvent(status === "confirmed" ? "FindingLinkConfirmed" : "FindingLinkCreated", { linkId: link.id, from, to, type, status }, { taskId: opt(ctx, "task") });
+    console.log(`Link ${link.id} recorded: ${link.fromFindingId} --${link.type}--> ${link.toFindingId} [${link.status}].`);
+  });
+}
+
+export function cmdFindingsLinks(ctx: CmdCtx): void {
+  const accept = opt(ctx, "accept");
+  const reject = opt(ctx, "reject");
+  const remove = opt(ctx, "remove");
+  const actions = [accept, reject, remove].filter(Boolean);
+  if (actions.length > 1) throw new TutrexError("links accepts only one of --accept/--reject/--remove", "E_USAGE", EXIT.USAGE);
+  withProject((p) => {
+    if (accept || reject) {
+      const id = (accept ?? reject) as string;
+      const raw = p.store.getLink(id);
+      if (!raw) throw new TutrexError(`unknown link "${id}"`, "E_NOT_FOUND");
+      const link = raw as unknown as FindingLink;
+      const note = opt(ctx, "note") ?? opt(ctx, "rationale") ?? "";
+      if (accept) {
+        const rationale = note || link.rationale;
+        if (!rationale) throw new TutrexError(`cannot confirm link ${id} without a rationale (--rationale)`, "E_VALIDATION");
+        link.status = "confirmed";
+        link.rationale = rationale;
+        if (note) link.decisionNote = note;
+      } else {
+        link.status = "rejected";
+        link.decisionNote = note || "rejected after review";
+      }
+      link.updatedAt = nowIso();
+      p.store.upsertLink(link as unknown as Record<string, unknown>);
+      p.store.recordEvent(accept ? "FindingLinkConfirmed" : "FindingLinkRejected", { linkId: id, note: link.decisionNote ?? "" }, { taskId: opt(ctx, "task") });
+      console.log(`Link ${id} ${accept ? "confirmed" : "rejected"} (${link.fromFindingId} --${link.type}--> ${link.toFindingId}).`);
+      return;
+    }
+    if (remove) {
+      if (!p.store.deleteLink(remove)) throw new TutrexError(`unknown link "${remove}"`, "E_NOT_FOUND");
+      p.store.recordEvent("FindingLinkRemoved", { linkId: remove }, { taskId: opt(ctx, "task") });
+      console.log(`Link ${remove} removed (the removal itself stays in the hash-chained journal).`);
+      return;
+    }
+    const findingId = opt(ctx, "finding");
+    const status = opt(ctx, "status");
+    if (status && !(LINK_STATUSES as readonly string[]).includes(status)) throw new TutrexError(`status must be one of ${LINK_STATUSES.join(", ")}`, "E_VALIDATION");
+    let links = p.store.listLinks({ findingId, status }).map(linkFromStore);
+    if (ctx.json) { print(ctx, "", links); return; }
+    if (!links.length) console.log("No finding links recorded. Suggestions appear automatically when findings are created, or run `tutrex findings suggest`.");
+    for (const l of links) {
+      console.log(`- ${l.id} [${l.status}/${l.confidence}] ${l.fromFindingId} --${l.type}--> ${l.toFindingId}${l.suggestedByRule ? ` (rule: ${l.suggestedByRule})` : ""}${l.rationale ? ` — ${l.rationale}` : ""}`);
+    }
+  });
+}
+
+export function cmdFindingsSuggest(ctx: CmdCtx): void {
+  withProject((p) => {
+    const findings = p.store.listFindings().map(findingFromStore);
+    const existing = p.store.listLinks().map(linkFromStore);
+    const created = persistSuggestedLinks(p, suggestAllLinks(findings, existing), opt(ctx, "session"), opt(ctx, "task"));
+    if (ctx.json) { print(ctx, "", created); return; }
+    if (!created.length) console.log("No new link suggestions (existing suggestions/decisions are kept as-is).");
+    for (const l of created) console.log(`- ${l.id}: ${l.fromFindingId} --${l.type}--> ${l.toFindingId} (rule: ${l.suggestedByRule ?? "?"}, confidence ${l.confidence}) — ${l.rationale}`);
+    if (created.length) console.log(`\n${created.length} suggestion(s) recorded as status=suggested. Confirm or reject with \`tutrex findings links --accept|--reject <id> --rationale "..."\`.`);
+  });
+}
+
+export function cmdFindingsRelated(ctx: CmdCtx): void {
+  const id = requireArg(ctx, 0, "finding id");
+  withProject((p) => {
+    if (!p.store.getFinding(id)) throw new TutrexError(`unknown finding "${id}"`, "E_NOT_FOUND");
+    const rel = relatedFor(p, id);
+    if (ctx.json) { print(ctx, "", rel); return; }
+    const f = rel.finding as Finding;
+    console.log(`${f.id} [${f.status}/${f.severity}] ${f.title} (${f.affectedAsset})`);
+    for (const l of rel.outbound) console.log(`- out ${l.id}: --${l.type}--> ${l.toFindingId} [${l.status}/${l.confidence}] ${l.rationale}`);
+    for (const l of rel.inbound) console.log(`- in  ${l.id}: ${l.fromFindingId} --${l.type}--> [${l.status}/${l.confidence}] ${l.rationale}`);
+    for (const c of rel.chainsThrough) console.log(`- chain (${c.status}, combined candidate ${c.combinedSeverityCandidate}, confidence ${c.confidence}): ${c.path.join(" -> ")}`);
+    for (const m of rel.motifs) console.log(`- motif ${m.name}: ${m.rationale}`);
+    if (!rel.outbound.length && !rel.inbound.length) console.log("- no recorded links yet (run `tutrex findings suggest`)");
+  });
+}
+
+export function cmdFindingsChains(ctx: CmdCtx): void {
+  const fromState = opt(ctx, "from") ?? "anonymous";
+  if (!["anonymous", "authenticated"].includes(fromState)) throw new TutrexError("--from must be anonymous|authenticated", "E_USAGE", EXIT.USAGE);
+  const statusFilter = opt(ctx, "status");
+  withProject((p) => {
+    const findings = p.store.listFindings().map(findingFromStore);
+    const links = p.store.listLinks().map(linkFromStore);
+    const analysis = analyzeFindingGraph(findings, links, { fromState });
+    if (ctx.json) { print(ctx, "", { fromState, ...analysis }); return; }
+    const byId = new Map(findings.map((f) => [f.id, f]));
+    const title = (fid: string) => byId.get(fid)?.title ?? fid;
+    let chains = analysis.chains;
+    if (statusFilter) chains = chains.filter((c) => c.status === statusFilter);
+    if (!chains.length) console.log("No attack chains derived (need at least two findings joined by an 'enables' link).");
+    for (const c of chains) {
+      console.log(`- [${c.status}] ${c.path.map((id) => `${id} "${title(id)}"`).join(" -> ")}`);
+      console.log(`    combined-severity candidate: ${c.combinedSeverityCandidate} · confidence ${c.confidence} · ${c.reachable ? "reachable" : "NOT reachable"} from ${fromState} state${c.status === "candidate" ? " · candidate only — not a confirmed chain" : ""}`);
+    }
+    if (analysis.keystones.length) {
+      console.log("\nKeystones (fixing these breaks the most chains):");
+      for (const k of analysis.keystones.slice(0, 5)) console.log(`- ${k.findingId} score ${k.score} across ${k.chains} chain(s)${k.suspected ? " (still suspected — validating it unlocks the chain)" : ""}`);
+    }
+    if (analysis.gaps.length) {
+      console.log("\nPrecondition gaps (no recorded finding grants these yet):");
+      for (const g of analysis.gaps) console.log(`- ${g.findingId} needs: ${g.missingPreconditions.join(", ")}`);
+    }
+    if (analysis.cycles.length) {
+      console.log("\n⚠ Cycles in enables graph (review — usually a wrong direction or a should-be symmetric type):");
+      for (const cyc of analysis.cycles) console.log(`- ${cyc.join(" -> ")}`);
+    }
+    if (analysis.motifs.length) {
+      console.log("\nKnown combination motifs:");
+      for (const m of analysis.motifs) console.log(`- ${m.name} [${m.findingIds.join(", ")}]: ${m.rationale}`);
+    }
+    if (analysis.clusters.length) {
+      console.log("\nRoot-cause clusters:");
+      for (const cl of analysis.clusters) console.log(`- "${cl.rootCause}" ×${cl.findingIds.length} (${cl.findingIds.join(", ")})`);
+    }
+    console.log(`\nLinks: ${links.length} recorded, ${analysis.pendingSuggestions} suggested pending decision.`);
+  });
+}
+
+interface PinnedChain {
+  id: string;
+  title: string;
+  path: string[];
+  assessment: string;
+  statusAtPin: string;
+  confidenceAtPin: number;
+  combinedSeverityCandidate: string;
+  pinnedAt: string;
+}
+
+function loadPinnedChains(p: ReturnType<typeof openProject>): PinnedChain[] {
+  return p.store.getDoc<PinnedChain[]>("findingChains") ?? [];
+}
+
+export function cmdFindingsChain(ctx: CmdCtx): void {
+  const action = (pos(ctx, 0) ?? "list").toLowerCase();
+  withProject((p) => {
+    const findings = p.store.listFindings().map(findingFromStore);
+    const links = p.store.listLinks().map(linkFromStore);
+    const pins = loadPinnedChains(p);
+    if (action === "pin") {
+      const id = opt(ctx, "id") ?? requireArg(ctx, 1, "pinned chain id (--id CH-001)");
+      const pathIds = optList(ctx, "path");
+      if (pathIds.length < 2) throw new TutrexError("chain pin requires --path F-001,F-002 (at least two findings)", "E_USAGE", EXIT.USAGE);
+      if (pins.some((c) => c.id === id)) throw new TutrexError(`pinned chain "${id}" already exists`, "E_CONFLICT", EXIT.CONFLICT);
+      const byId = new Map(findings.map((f) => [f.id, f]));
+      for (const fid of pathIds) if (!byId.has(fid)) throw new TutrexError(`unknown finding "${fid}"`, "E_NOT_FOUND");
+      let evald = evaluateChainPath(pathIds, findings, links);
+      if (evald.missingLinks.length) {
+        if (!has(ctx, "suggest-links")) {
+          throw new TutrexError(`cannot pin: no enables link for hop(s) ${evald.missingLinks.join(", ")}. Confirm links first or re-run with --suggest-links to record them as suggested.`, "E_VALIDATION");
+        }
+        for (let i = 0; i + 1 < pathIds.length; i++) {
+          const from = pathIds[i]; const to = pathIds[i + 1];
+          const link = validateLinkInput({
+            id: linkIdFor(from, to, "enables"), fromFindingId: from, toFindingId: to, type: "enables",
+            status: "suggested", confidence: 0.5,
+            rationale: `recorded when pinning chain ${id} (${from} -> ${to}) — needs review`,
+            suggestedByRule: "chain-pin", createdBySession: opt(ctx, "session") ?? null, createdByTask: opt(ctx, "task") ?? null,
+          });
+          if (!p.store.getLink(link.id)) p.store.upsertLink(link as unknown as Record<string, unknown>);
+        }
+        evald = evaluateChainPath(pathIds, findings, p.store.listLinks().map(linkFromStore));
+      }
+      const pin: PinnedChain = {
+        id, title: opt(ctx, "title") ?? pathIds.join(" -> "), path: pathIds,
+        assessment: opt(ctx, "assessment") ?? "",
+        statusAtPin: evald.status, confidenceAtPin: evald.confidence,
+        combinedSeverityCandidate: evald.combinedSeverityCandidate, pinnedAt: nowIso(),
+      };
+      p.store.putDoc("findingChains", [...pins, pin]);
+      p.store.recordEvent("FindingChainPinned", { chainId: id, path: pathIds, status: evald.status }, { taskId: opt(ctx, "task") });
+      console.log(`Chain ${id} pinned (${evald.status}, combined candidate ${evald.combinedSeverityCandidate}): ${pathIds.join(" -> ")}`);
+      return;
+    }
+    if (action === "show") {
+      const id = requireArg(ctx, 1, "pinned chain id");
+      const pin = pins.find((c) => c.id === id);
+      if (!pin) throw new TutrexError(`unknown pinned chain "${id}"`, "E_NOT_FOUND");
+      const live = evaluateChainPath(pin.path, findings, links);
+      if (ctx.json) { print(ctx, "", { ...pin, live }); return; }
+      console.log(JSON.stringify(pin, null, 2));
+      console.log(`Live evaluation now: ${live.status} (confidence ${live.confidence}, combined candidate ${live.combinedSeverityCandidate})${live.missingLinks.length ? ` missing hop(s): ${live.missingLinks.join(", ")}` : ""}`);
+      return;
+    }
+    if (action === "list") {
+      const out = pins.map((pin) => ({ ...pin, liveStatus: evaluateChainPath(pin.path, findings, links).status }));
+      if (ctx.json) { print(ctx, "", out); return; }
+      if (!out.length) console.log("No pinned chains. Pin an important derived chain with `tutrex findings chain pin --id CH-001 --path F-001,F-002,[...]`.");
+      for (const c of out) console.log(`- ${c.id} [pinned:${c.statusAtPin} now:${c.liveStatus}] ${c.path.join(" -> ")} — ${c.title}`);
+      return;
+    }
+    throw new TutrexError(`unknown chain subcommand "${action}" (pin|list|show)`, "E_USAGE", EXIT.USAGE);
+  });
+}
+
+export function cmdFindingsContext(ctx: CmdCtx): void {
+  const asset = opt(ctx, "asset");
+  const component = opt(ctx, "component");
+  const taskId = opt(ctx, "task");
+  withProject((p) => {
+    let assetFilter = asset;
+    if (!assetFilter && taskId) {
+      const task = p.store.getTask(taskId);
+      if (!task) throw new TutrexError(`unknown task "${taskId}"`, "E_NOT_FOUND");
+      try {
+        const assets = JSON.parse(task.assets) as string[];
+        if (assets.length === 1) assetFilter = assets[0];
+      } catch { /* keep undefined */ }
+    }
+    const findings = p.store.listFindings().map(findingFromStore);
+    const norm = (s: string) => s.toLowerCase().trim();
+    const matches = findings.filter((f) =>
+      (!assetFilter || norm(f.affectedAsset) === norm(assetFilter) || norm(f.affectedAsset).includes(norm(assetFilter)))
+      && (!component || norm(f.component ?? "").includes(norm(component))));
+    const ids = new Set(matches.map((f) => f.id));
+    const links = p.store.listLinks().map(linkFromStore)
+      .filter((l) => ids.has(l.fromFindingId) || ids.has(l.toFindingId));
+    const analysis = analyzeFindingGraph(findings, p.store.listLinks().map(linkFromStore));
+    const hypotheses = (p.store.getDoc<Array<Record<string, unknown>>>("hypotheses") ?? [])
+      .filter((h) => ["proposed", "investigating", "needs-evidence"].includes(String(h.status ?? ""))
+        && (!component || norm(String(h.component ?? "")).includes(norm(component)))
+        && (!assetFilter || norm(String(h.component ?? "")).includes(norm(assetFilter)) || norm(String(h.description ?? "")).includes(norm(assetFilter))));
+    const ruledOut = findings.filter((f) => ids.has(f.id) && ["false-positive", "rejected"].includes(f.status));
+    const data = {
+      assetFilter: assetFilter ?? null, component: component ?? null, taskId: taskId ?? null,
+      findings: matches, links,
+      chainsThrough: analysis.chains.filter((c) => c.path.some((id) => ids.has(id))).slice(0, 5),
+      hypotheses, ruledOut,
+      keystones: analysis.keystones.filter((k) => ids.has(k.findingId)).slice(0, 5),
+    };
+    if (ctx.json) { print(ctx, "", data); return; }
+    console.log(`Context pack${assetFilter ? ` for asset ${assetFilter}` : ""}${component ? ` / component ${component}` : ""} — ${matches.length} finding(s), ${links.length} link(s):`);
+    for (const f of matches) console.log(`- ${f.id} [${f.status}/${f.severity}] ${f.title}${f.preconditions?.length ? ` (needs: ${f.preconditions.join(", ")})` : ""}${f.grants?.length ? ` (grants: ${f.grants.join(", ")})` : ""}`);
+    for (const l of links.filter((x) => x.status === "suggested")) console.log(`- pending suggestion ${l.id}: ${l.fromFindingId} --${l.type}--> ${l.toFindingId} (${l.suggestedByRule ?? "manual"})`);
+    for (const c of data.chainsThrough) console.log(`- chain (${c.status}): ${c.path.join(" -> ")}`);
+    for (const h of hypotheses) console.log(`- open hypothesis ${String(h.id)}: ${String(h.description ?? "")}`);
+    for (const f of ruledOut) console.log(`- ruled out: ${f.id} [${f.status}] ${f.title} — do not re-investigate without new evidence`);
+    if (!matches.length) console.log("- nothing recorded for this filter yet");
   });
 }
 
@@ -459,6 +875,7 @@ export function cmdReportGenerate(ctx: CmdCtx): void {
   const p = openProject(process.cwd());
   try {
     const findings = p.store.listFindings().map((f) => f as unknown as Finding);
+    const links = p.store.listLinks().map((l) => l as unknown as FindingLink);
     const text = generateReport({
       type,
       projectName: String(p.project.name ?? "TUTREX Project"),
@@ -466,6 +883,7 @@ export function cmdReportGenerate(ctx: CmdCtx): void {
       phase: p.store.getMeta("phase") ?? "setup",
       scope: p.scope,
       findings,
+      links,
       hypotheses: (p.store.getDoc<Array<Record<string, unknown>>>("hypotheses") ?? []),
       coverage: p.store.getDoc<{ domains?: Array<Record<string, unknown>> }>("coverage") ?? undefined,
       tasks: p.store.listTasks().map((t) => ({ taskId: t.task_id, status: t.status, objective: t.objective })),

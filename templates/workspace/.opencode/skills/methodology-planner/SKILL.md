@@ -34,8 +34,12 @@ where to start/what next, when a request arrives out of order, and for
    - **Recommended** — strongly advised; skipping needs a recorded reason.
    - **Optional** — improvements, never blockers.
 5. Reassess continuously: new evidence reprioritizes hypotheses, coverage
-   gaps, and tasks. After significant work, self-review: fit? better
-   alternatives? uncertainties? missing tasks? skill improvements?
+   gaps, and tasks. Include finding-graph state (`tutrex findings chains`):
+   suspected keystones that unlock candidate attack chains outrank isolated
+   suspected findings, precondition gaps become hypotheses/tasks, and
+   ruled-out findings/links are dead ends not to re-plan. After significant
+   work, self-review: fit? better alternatives? uncertainties? missing
+   tasks? skill improvements?
 6. End every planning interaction with one recommended next action, why,
    alternatives, and required approvals — grounded in recorded state.
 

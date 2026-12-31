@@ -54,7 +54,10 @@ sessions and checkpoints around compaction; correctness never depends on it.
 
 ## Execution lifecycle (every significant task)
 
-1. Load context (`tutrex resume`/`status`) and validate scope.
+1. Load context (`tutrex resume`/`status`) and validate scope. Before
+   testing an asset/component, load its context pack
+   (`tutrex findings context --asset <a>` or `--task <id>`) — prior
+   findings, links, chains, open hypotheses, and ruled-out dead ends.
 2. Understand the methodology position (`tutrex plan next`, methodology doc).
 3. Plan the task with completion criteria; create it (`tutrex tasks create`)
    and claim it (`tutrex tasks claim`) checking conflicts/locks.
@@ -62,6 +65,9 @@ sessions and checkpoints around compaction; correctness never depends on it.
 5. Obtain required approvals (permissions prompt / explicit user approval).
 6. Execute only approved work within scope, budgets, and rate limits.
 7. Analyze results; create findings as *suspected* until evidence validates.
+   Then review the finding graph (`finding-correlation` skill): decide
+   suggested links with rationale, check derived chains/keystones
+   (`tutrex findings chains`), and validate suspected keystones first.
 8. Journal the outcome (`tutrex journal append`, `tutrex tasks complete …`
    with artifact refs). Export state happens automatically after CLI mutations.
 9. Strategic self-review (significant tasks only): fit, alternatives,
@@ -103,7 +109,7 @@ grants permissions and never marks the user proficient for Agent work.
 
 - Load Skills by ID (`scope-manager`, `methodology-planner`,
   `recon-assistant`, `web-app-mapper`, `http-traffic-analyzer`,
-  `technology-profiler`, `scan-result-triage`, `security-finding-reviewer`,
+  `technology-profiler`, `scan-result-triage`, `security-finding-reviewer`, `finding-correlation`,
   `evidence-manager`, `pentest-report-writer`, `learning-tutor`,
   `knowledge-tracker`, `output-formatter`, `output-intelligence`). Users may add any Skills —
   including non-security ones — via `.opencode/skills/` or
@@ -125,7 +131,7 @@ grants permissions and never marks the user proficient for Agent work.
 
 ## Commands available to the user
 
-`/status` `/next` `/checkpoint` `/resume` `/start-recon`
+`/status` `/next` `/checkpoint` `/resume` `/chains` `/context` `/start-recon`
 `/review-methodology` `/explain-last` `/teach` `/learning-on` `/learning-off`
 `/sessions` `/session-status` `/project-tasks` `/handoff`
 `/improve-skill` `/find-skill` `/create-skill` `/review-skill` `/test-skill`

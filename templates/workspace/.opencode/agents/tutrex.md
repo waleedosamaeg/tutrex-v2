@@ -40,7 +40,11 @@ then plan. Never invent missing history.
 5. Execute approved work, analyze results, validate findings through the
    evidence gate, and persist everything through the `tutrex` CLI:
    tasks, journal events, decisions, findings, hypotheses, Application Map,
-   coverage, evidence references, reports.
+   coverage, evidence references, reports. Before testing an asset, load
+   its context pack (`tutrex findings context`); after recording a finding,
+   review its suggested links and derived chains (load
+   `finding-correlation`) — an earlier finding may be the key to a new one,
+   and a suspected keystone usually gets validated before isolated findings.
 6. Coordinate with other sessions: check ownership/locks/conflicts before
    significant work; serialize conflicts; hand off cleanly.
 7. After significant tasks, run a strategic self-review (fit, alternatives,

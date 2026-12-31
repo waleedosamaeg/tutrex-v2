@@ -32,7 +32,10 @@ src/
   state/render.ts         CURRENT_STATUS / NEXT_ACTIONS rendering
   scope.ts                scope model + exact/subdomain/IP/CIDR matching
   methodology.ts          deterministic next-best-action engine
-  intel.ts                application map, hypotheses, coverage, findings gate
+  intel.ts                application map, hypotheses, coverage, findings gate,
+                          capability vocabulary, finding links + suggestions
+  chains.ts               finding-graph analysis: attack chains, keystones,
+                          precondition gaps, cycles, root-cause clusters, motifs
   learning.ts             scopes, progress levels, journal-based explanations
   knowledge.ts            provenance/freshness-tracked knowledge sources
   tools/catalog.ts        curated tool definitions (trusted sources only)
@@ -45,7 +48,7 @@ src/
   run.ts / atomic.ts / redact.ts / paths.ts / version.ts / yamlio.ts
 templates/workspace/      generated workspace (agents, commands, skills, plugin)
 scripts/                  package-release, smoke-release, sea-spike, installers
-test/                     node:test suite (78 tests)
+test/                     node:test suite (102 tests)
 docs/                     this documentation set
 ```
 
