@@ -52,7 +52,7 @@ test("all expected commands and skills are generated with real content", (t) => 
     assert.match(text, /description:/, skill);
   }
   // Bug-hunting knowledge must ship complete: playbooks, verification, recon/dedupe.
-  for (const ref of ["playbooks.md", "verification.md", "recon-priority-dedupe.md"]) {
+  for (const ref of ["playbooks.md", "verification.md", "recon-priority-dedupe.md", "origin-ip-discovery.md"]) {
     const p = path.join(projectDir, ".opencode", "skills", "bug-hunting-playbooks", "references", ref);
     assert.ok(fs.existsSync(p), `bug-hunting reference ${ref}`);
     assert.ok(fs.readFileSync(p, "utf8").length > 1000, `${ref} has real content`);

@@ -42,6 +42,20 @@ authorised to capture, record only its type + location ref (redacted),
 never the value, and treat validity as unproven until a scoped, safe check
 with permission confirms it.
 
+## CDN edges are not finished recon (P1B)
+
+Detect the edge before anything else (`cdncheck`, header/CNAME tells in
+`origin-ip-discovery.md` D0). A host behind Cloudflare/Akamai/Fastly/
+CloudFront/Azure/Imperva/Sucuri is the *start* of recon: grey-cloud names
+(mail, vpn, dev, staging, admin, gitlab, grafana… — the nearly-never-proxied
+classes), CT logs, MX/SPF/Received chains, historical DNS, cert reuse, and
+AAAA records frequently expose the origin. Any candidate origin is the
+highest-priority P2-01 item, but remains an observation until scope
+promotion and host-header verification (3-of-4 axes + negative control);
+tunnels/serverless edges with no origin are reported as such (D6), and a
+programme that excludes origin IPs ends the hunt (OI-55). Full OI-01–OI-55
+procedure: `origin-ip-discovery.md`.
+
 ## Priority scoring (S4) — decide before probing
 
 Score each candidate surface 1–5 per factor, multiply, divide by cost:

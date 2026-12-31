@@ -24,6 +24,10 @@ Detailed material loads progressively:
 - `references/recon-priority-dedupe.md` — asset-graph thinking, recon fan-out
   order with exact tools/wordlists, priority scoring, bounded execution,
   dedupe fingerprints.
+- `references/origin-ip-discovery.md` — P1B: CDN detection first (D0,
+  OI-01–OI-07), origin sources (D1, OI-08–OI-24), mandatory host-header
+  verification 3-of-4 + negative control (D2, OI-25–OI-30), rejects (D3),
+  tooling (D4), non-Cloudflare edges (D5), and no-origin cases (D6).
 
 ## Preconditions
 
@@ -53,6 +57,15 @@ Run the S0–S10 loop; do not skip verification to "save time".
    URLs, urlscan *search* only, ASN/permutation ideas stay observations
    until scope is promoted. Route all output through `tutrex recon ingest`;
    never hand-interpret raw dumps into facts.
+   **CDN edge? Not finished recon:** detect the edge first (headers/CNAME/
+   provider ranges via `cdncheck` — D0 in
+   references/origin-ip-discovery.md). Hunt the origin (grey-cloud names,
+   CT, mail/DNS records, cert reuse, favicon/JARM fingerprints, AAAA) and
+   treat any candidate origin IP as the highest-priority P2-01 candidate —
+   still only an observation until scope-promoted and verified host-header
+   3-of-4 with a negative control. No-origin cases (tunnels, Workers/Pages,
+   serverless edges) are reported as "no origin" and testing pivots to the
+   edge (D6). If the programme excludes origin IPs, stop (OI-55).
 4. **S3 Normalise.** Deterministic parsers only (`recon ingest`). Record the
    run, dedupe against known values, and keep unparsed output as raw
    evidence asserted as nothing. Version matters: record tool + version.
