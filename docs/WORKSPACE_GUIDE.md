@@ -12,7 +12,7 @@ my-pentest-project/
 ├── .opencode/
 │   ├── agents/                # tutrex (primary), methodology-planner,
 │   │                          # learning-tutor, quality-reviewer (subagents)
-│   ├── commands/              # 19 slash commands (see below)
+│   ├── commands/              # 25 slash commands (see below)
 │   ├── skills/                # 18 bundled skills (+ your own, preserved)
 │   └── plugins/tutrex.ts      # best-effort session/compaction journaling
 ├── .tutrex/
@@ -32,10 +32,17 @@ my-pentest-project/
 
 ## OpenCode commands generated
 
-`/status` `/next` `/checkpoint` `/resume` `/start-recon`
-`/review-methodology` `/explain-last` `/teach` `/learning-on` `/learning-off`
+`/help` `/status` `/next` `/checkpoint` `/resume` `/chains` `/context`
+`/start-recon` `/review-methodology` `/explain-last` `/teach` `/teach-back`
+`/study` `/output` `/learning-on` `/learning-off`
 `/sessions` `/session-status` `/project-tasks` `/handoff` `/improve-skill`
 `/find-skill` `/create-skill` `/review-skill` `/test-skill`
+
+`/help` is contextual: it reports the current phase, authorization, and
+tasks, then lists commands available now, blocked (with the reason), and
+reserved for later phases. `/help <command>`, `/help <phase>`, and
+`/help --all` narrow or widen it. `tutrex --help` remains the static CLI
+reference.
 
 Each command is a real prompt template driving the `tutrex` CLI (see
 `docs/CLI_REFERENCE.md`); none is decorative.

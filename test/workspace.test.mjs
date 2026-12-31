@@ -5,7 +5,7 @@ import * as path from "node:path";
 import { makeProject, runIn } from "./helpers.mjs";
 
 const EXPECTED_COMMANDS = [
-  "status", "next", "checkpoint", "resume", "start-recon", "review-methodology",
+  "help", "status", "next", "checkpoint", "resume", "start-recon", "review-methodology",
   "explain-last", "teach", "learning-on", "learning-off", "sessions",
   "session-status", "project-tasks", "handoff", "improve-skill", "find-skill",
   "create-skill", "review-skill", "test-skill",

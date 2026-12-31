@@ -32,6 +32,8 @@ import {
 import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdSelfUpdate, maybeAnnounceUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
 import { cmdOutput } from "./commands/output.js";
 import { cmdStudyGenerate, cmdStudyContext, cmdStudyFlashcards, cmdStudyTeachbackStart, cmdStudyTeachbackGrade } from "./commands/study.js";
+import { cmdHelp } from "./commands/help.js";
+import { findTutrexProject } from "./paths.js";
 
 const ROOT_HELP = `TUTREX ${tutrexVersion()} — AI-Powered Pentesting & Learning Workspace
 
@@ -55,6 +57,8 @@ Commands:
       Persist a durable checkpoint (snapshot, journals, DB backup).
   resume [--json]
       Print the context-recovery bundle (scope, tasks, sessions, conflicts, next action).
+  help [--all] [<command>|<phase>] [--json]
+      Contextual help inside a workspace: where you are (phase, authorization, tasks) and which slash commands are available now, blocked (with reason), or for later phases. Outside a workspace, falls back to this static help. (/help in OpenCode)
   version [--verbose] / --version
       Print the TUTREX version (dev builds use dist/cli.js directly).
 
@@ -180,6 +184,7 @@ const COMMANDS: Record<string, string> = {
   status: "status",
   checkpoint: "checkpoint",
   resume: "resume",
+  help: "help",
   version: "version",
   plan: "plan",
   journal: "journal",
@@ -211,9 +216,14 @@ const COMMANDS: Record<string, string> = {
 };
 
 async function main(argv: string[]): Promise<number> {
-  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
-    if (argv.length === 0) console.log(ROOT_HELP);
-    else console.log(ROOT_HELP);
+  if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
+    console.log(ROOT_HELP);
+    return EXIT.OK;
+  }
+  // `tutrex help` is contextual inside a workspace (see "help" case below);
+  // outside one it keeps the old static behavior.
+  if (argv[0] === "help" && !findTutrexProject(process.cwd())) {
+    console.log(ROOT_HELP);
     return EXIT.OK;
   }
   if (argv[0] === "--update" || argv[0] === "-u") {
@@ -248,6 +258,7 @@ async function main(argv: string[]): Promise<number> {
     case "status": cmdStatus(ctx); break;
     case "checkpoint": cmdCheckpoint(ctx); break;
     case "resume": cmdResume(ctx); break;
+    case "help": cmdHelp(ctx); break;
     case "version": cmdVersion(ctx); break;
     case "eval": cmdEvalRun(ctx); break;
     case "uninstall": cmdUninstall(ctx); break;

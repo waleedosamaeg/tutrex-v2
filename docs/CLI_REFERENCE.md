@@ -21,6 +21,7 @@ Global conventions:
 | `tutrex status [--json]` | Export snapshot/journals/status and show verified state. |
 | `tutrex checkpoint [--note <text>]` | Durable checkpoint: snapshot + journal exports + timestamped SQLite backup under `.tutrex/checkpoints/`. |
 | `tutrex resume [--json]` | Context-recovery bundle (scope, unfinished tasks, sessions, locks, conflicts, recent events, next action). |
+| `tutrex help [--all] [<command>\|<phase>] [--json]` | Contextual help inside a workspace: current phase/authorization/stopped/learning/tasks, the plan-next recommendation, and bundled + custom (`.opencode/commands/`) slash commands classified as available now / blocked with reason / earlier / later. Outside a workspace it falls back to static `tutrex --help` output. `/help <command>` explains one command; `/help <phase>` lists a phase; `--all` shows the full catalogue. Presence in the list never grants authorization. |
 | `tutrex version [--verbose]` | Version, runtime, bundled pin, install state. |
 
 ## Project intelligence
