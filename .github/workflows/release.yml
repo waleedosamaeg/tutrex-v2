@@ -1,0 +1,107 @@
+name: Release
+
+# Publishes a GitHub Release ONLY when a version tag (vX.Y.Z) is pushed or the
+# workflow is manually dispatched with publish=true. Building artifacts alone
+# never publishes. (Maintainers: do not tag/publish without release approval.)
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the GitHub Release (requires the artifacts below)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: ubuntu-latest
+            target: linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+          - os: macos-latest
+            target: macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+      - name: Test
+        shell: bash
+        run: npm test
+      - name: Build release archive
+        shell: bash
+        run: node scripts/package-release.mjs --target ${{ matrix.target }}
+      - name: Smoke-test the bundled runtime
+        shell: bash
+        run: |
+          shopt -s nullglob
+          archives=(dist-release/tutrex-*-${{ matrix.target }}.zip dist-release/tutrex-*-${{ matrix.target }}.tar.gz)
+          node scripts/smoke-release.mjs --archive "${archives[0]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: |
+            dist-release/tutrex-*.zip
+            dist-release/tutrex-*.tar.gz
+            dist-release/SHA256SUMS
+            dist-release/release-manifest.json
+          if-no-files-found: error
+
+  publish:
+    name: publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Merge checksums and verify
+        shell: bash
+        run: |
+          cd artifacts
+          # Each per-target job emitted its own SHA256SUMS (single line for its
+          # archive). Recompute the merged file from the artifacts themselves
+          # and cross-check every line against the per-job manifests.
+          sha256sum tutrex-*.zip tutrex-*.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          python3 - <<'PY'
+          import json, pathlib
+          sums = {}
+          for line in pathlib.Path("SHA256SUMS").read_text().splitlines():
+              digest, name = line.split()
+              sums[name] = digest
+          for manifest in pathlib.Path(".").rglob("release-manifest.json"):
+              data = json.loads(manifest.read_text())
+              for rel in data.get("releases", []):
+                  assert sums.get(rel["artifact"]) == rel["sha256"], rel["artifact"]
+          print("all artifact checksums match their release manifests")
+          PY
+          ls -la
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/tutrex-*.zip
+            artifacts/tutrex-*.tar.gz
+            artifacts/SHA256SUMS
+            artifacts/release-manifest.json
+          generate_release_notes: true

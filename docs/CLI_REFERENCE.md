@@ -1,0 +1,141 @@
+# CLI Reference
+
+Global conventions:
+
+- `tutrex --help`, `tutrex --version` (also `-h`, `-v`, and `version`).
+- Most read commands accept `--json` for machine-readable output.
+- Exit codes: `0` ok · `1` error · `2` usage · `3` scope denied ·
+  `4` conflict · `5` approval required/declined.
+- Commands that need a workspace (`status`, tasks, findings, …) fail with
+  guidance when run outside a TUTREX project (no `.tutrex/manifest.json`
+  found upward).
+- Approval-gated commands accept `--approve` (otherwise they prompt;
+  piped `yes` works, EOF means decline).
+
+## Core
+
+| Command | Description |
+| --- | --- |
+| `tutrex init [name] [--dir <path>] [--objective <text>] [--learning\|--no-learning] [--yes] [--force]` | Create or safely update a workspace. Interactive when attached to a TTY without `--yes`; never starts scans or installs tools. Path-like names use the basename as display name; paths with spaces/Unicode are supported. |
+| `tutrex doctor [--json]` | Platform, shell (incl. PowerShell script-policy), Node runtimes, OpenCode detection, package managers, workspace, installation record, and readiness checks. |
+| `tutrex status [--json]` | Export snapshot/journals/status and show verified state. |
+| `tutrex checkpoint [--note <text>]` | Durable checkpoint: snapshot + journal exports + timestamped SQLite backup under `.tutrex/checkpoints/`. |
+| `tutrex resume [--json]` | Context-recovery bundle (scope, unfinished tasks, sessions, locks, conflicts, recent events, next action). |
+| `tutrex version [--verbose]` | Version, runtime, bundled pin, install state. |
+
+## Project intelligence
+
+| Command | Description |
+| --- | --- |
+| `tutrex plan next [--json]` | Deterministic next-best-action from recorded state (blockers → authorization → conflicts → hypotheses → findings → coverage). |
+| `tutrex plan show [--json]` | Methodology document + next actions. |
+| `tutrex plan set-phase <phase>` | Set methodology phase (journaled). |
+| `tutrex journal append --type <T> --summary <text> [--task <id>] [--session <id>] [--tool <name>] [--target <ref>] [--approval <ref>] [--status <s>] [--artifact <ref>] [--error <text>]` | Append a redacted, hash-chained event. |
+| `tutrex journal tail [--limit <n>] [--json]` | Recent events. |
+| `tutrex decisions append --title <t> --rationale <r>` / `decisions list [--json]` | Record/replay decisions with rationale. |
+| `tutrex state show [--json]` | Snapshot summary (counts, phase, checksum, last checkpoint). |
+
+## Scope & authorization
+
+| Command | Description |
+| --- | --- |
+| `tutrex scope validate [--json]` | Validate `.tutrex/scope.yaml` (exit 1 on problems). |
+| `tutrex scope show [--json]` | Print scope. |
+| `tutrex scope check <target>` | Exit 0 authorized / 3 denied, with reason. Rules: exact domain, `*.domain` proper subdomains only, URL origin host, exact IP, CIDR (v4/v6). Excluded wins; authorization must be `granted`. |
+| `tutrex scope set-authorization --status granted\|pending\|revoked [--declaration <text>] [--authorized-by <who>] [--reference <ref>]` | Update authorization (backed up, journaled; pending work must revalidate). |
+| `tutrex scope add\|remove <authorized\|excluded\|pending> <target> [--type exact\|subdomains\|ip\|cidr] [--note <text>]` | Manage rules (journaled). |
+
+## Tasks & multi-session coordination
+
+| Command | Description |
+| --- | --- |
+| `tutrex tasks create --id <id> --objective <text> [--phase <p>] [--asset <a,b>] [--depends-on <id,...>] [--prerequisite <p>] [--completion-criteria <text>] [--expected-output <o>] [--resource <r>] [--conflict-class none\|exclusive\|asset] [--session <id>]` | Create a task. |
+| `tutrex tasks list [--status <s>] [--json]` / `tasks show <id>` | Inspect tasks. |
+| `tutrex tasks claim <id> --session <id>` (alias `start`) | Claim exclusively; dependencies must be completed; exclusive-asset conflicts are detected and persisted. |
+| `tutrex tasks complete\|fail\|block\|cancel\|mark-uncertain <id> [--session <id>] [--note <text>] [--artifact <ref>]` | Transition (owner-checked). |
+| `tutrex tasks handoff <id> --from <s> --to <s>` | Atomic ownership transfer. |
+| `tutrex sessions register [--session-id <id>] [--title <t>] [--agent <a>] [--role <r>] [--asset <a,b>]` | Register (idempotent; resumes identity on restart). |
+| `tutrex sessions heartbeat <id> [--status <s>] [--task <id>]` | Heartbeat + status (`initializing idle planning active waiting approval_required blocked completing completed failed interrupted needs_reconciliation`). |
+| `tutrex sessions list [--json]` / `inspect <id>` / `status [--json]` / `tasks [--json]` | Coordination views. |
+| `tutrex sessions sync [--session <id>]` | Refresh snapshot + journal exports (all sessions read the same DB). |
+| `tutrex sessions conflicts [--status open] [--resolve <id> --resolution <text>] [--json]` | List/resolve persisted conflicts. |
+| `tutrex sessions locks list\|acquire <resource> --session <id> [--mode shared\|exclusive] [--task <id>] [--execution] [--lease-minutes <n>]` | Lease management. Shared×shared coexist; exclusive blocks. |
+| `tutrex sessions locks renew\|release <resource> --session <id>` | Owner-only renew/release. |
+| `tutrex sessions locks reconcile <resource> --session <id> --note <verification>` | Reconcile an expired execution lock; owning task → `uncertain`. |
+| `tutrex sessions budget set <key> <limit>` / `consume <key> <amount>` / `list [--json]` | Project-wide transactional budgets. |
+| `tutrex sessions stop [--reason <text>] [--clear]` | Project-wide stop control. |
+| `tutrex sessions sweep [--ttl-minutes <n>]` | Mark silent sessions `needs_reconciliation` (never auto-frees work). |
+
+## Tools (approval-gated)
+
+| Command | Description |
+| --- | --- |
+| `tutrex tools list [--json]` | Catalog + project definitions with recorded status. |
+| `tutrex tools check [id] [--json]` | Detect + verify; persists status. |
+| `tutrex tools install <id> [--method <id>] [--approve] [--sudo]` | Shows exact plan; executes argv without a shell only after approval; verifies after. Guidance-only methods execute nothing. |
+| `tutrex tools update <id> [--approve] [--force]` | Refuses non-TUTREX-installed tools unless `--force`. |
+| `tutrex tools remove <id> [--approve] [--force]` | Refuses non-TUTREX-installed tools unless `--force` + approval. |
+| `tutrex tools verify <id> [--json]` | Existence → version → harmless verification command. |
+| `tutrex tools add <definition.yaml> [--force]` | Validate and register a custom tool definition (argv arrays only). |
+
+## Skills
+
+| Command | Description |
+| --- | --- |
+| `tutrex skills list [--global\|--project] [--json]` | Project installs and/or shared library. |
+| `tutrex skills search <query> [--json]` | Search the shared library. |
+| `tutrex skills create <id> [--name <n>] [--description <d>] [--category <c>] [--install]` | Scaffold a draft skill in the shared library. |
+| `tutrex skills import <dir> [--id <id>] [--force]` | Validate + import an external skill directory (blocked on validation errors unless `--force`). |
+| `tutrex skills add <id> [--from <dir>] [--force]` | Install a copy into this project (user-owned collisions refuse without `--force`). |
+| `tutrex skills validate [id\|dir] [--json]` | Structure, frontmatter, dangerous-pattern, and context-size checks. |
+| `tutrex skills test [id\|dir] [--json]` | Structural checks + `fixtures.json` expectations. |
+| `tutrex skills diff <id> --from <dir> [--json]` | Reviewable change summary for improvement proposals. |
+| `tutrex skills update <id> [--from <dir>] [--change <note>] [--stable] [--force]` | Test-gated activation; previous version preserved. |
+| `tutrex skills rollback <id> [--to <version>]` | Restore a preserved version. |
+
+`--global`: shared library only. Default `list` shows project installs (plus
+library availability) inside a workspace, library-only outside one.
+
+## Application intelligence, findings, learning, reporting
+
+| Command | Description |
+| --- | --- |
+| `tutrex appmap show [--json]` | Application Map document. |
+| `tutrex appmap update --file <patch.json\|->` | Merge sections (validated keys). |
+| `tutrex appmap add --section <s> --name <n> [--verified] [--evidence <refs>] [--note <t>]` | Add an item; `verified` requires evidence refs to be meaningful. |
+| `tutrex hypotheses create --id <id> --description <d> [--component <c>] [--property <p>] [--rationale <r>] [--confidence 0..1] [--impact 1..5] [--likelihood 1..5] [--cost 1..5] [--validation <text>] [--completion-criteria <text>] [--evidence <refs>] [--precondition <p>] [--approval <a>]` | Create a scored hypothesis. |
+| `tutrex hypotheses list [--status <s>] [--json]` | Priority-ordered list. |
+| `tutrex hypotheses update <id> --status <s> [--evidence <refs>] [--contradicting <refs>] [--assessment <text>] [--confidence <0..1>]` | `confirmed` requires evidence. |
+| `tutrex findings create --id <id> --title <t> --asset <a> [--description <d>] [--component <c>] [--impact <i>] [--severity info\|low\|medium\|high\|critical] [--severity-rationale <r>] [--confidence 0..1] [--status suspected] [--evidence <refs>] [--reproduction <step>] [--remediation <r>] [--root-cause <r>] [--mitigations <m>] [--hypothesis <id>]` | Create a finding (starts suspected by default). |
+| `tutrex findings list [--status <s>] [--json]` / `show <id>` | Inspect. |
+| `tutrex findings update <id> [--status <s>] [--severity <s>] [--evidence <refs>] [--reproduction <step>] [--retest-status <s>] [--skip-gate]` | Promotion to `confirmed` requires the gate (unless `--skip-gate`, for corrections only). |
+| `tutrex findings validate <id> [--promote] [--json]` | Evidence gate + report-quality scorecard; `--promote` marks `validated` only on pass; exits 1 on fail. |
+| `tutrex coverage list [--json]` | OWASP-seeded coverage matrix. |
+| `tutrex coverage set <domain-id> --status <s> [--reason <r>] [--evidence <refs>] [--finding <id>] [--remaining-work <w>]` | Statuses: not-reviewed, planned, in-progress, partially-reviewed, reviewed, not-applicable (reason required), unable-to-assess. |
+| `tutrex knowledge list [--json]` | Sources with provenance/freshness. |
+| `tutrex knowledge add --id <id> --title <t> --publisher <p> --url <u> [--topic <t>] [--trust <class>] [--version <v>] [--license <l>] [--skill <ids>] [--published <date>]` | Register a source (trust: official-standard, official-documentation, recognized-research, training-provider, user-provided, unverified-external). |
+| `tutrex knowledge verify <id> [--note <t>]` | Stamp last-verified/reviewed. |
+| `tutrex learning show [--session <id>] [--task <id>] [--json]` | Effective mode (task > session > project; default OFF). |
+| `tutrex learning set --scope project\|session\|task --on\|--off [<id>]` | Toggle at a scope. |
+| `tutrex learning explain-last [--task <id>] [--no-record] [--json]` (alias `teach`) | Explain from journal records; records `explained` progress unless `--no-record`. |
+| `tutrex learning progress list [--json]` / `record --topic <t> --level explained\|observed\|practiced\|independent [--evidence <ref>] [--note <t>]` | Honest levels; practiced/independent require evidence. |
+| `tutrex report generate --type technical\|executive\|remediation\|retest\|progress [--out <path>] [--json]` | Writes redacted report under `.tutrex/reports/` (or `--out`). |
+
+## Product installation
+
+| Command | Description |
+| --- | --- |
+| `tutrex update check --repo <owner/repo> [--json]` | Query the latest GitHub release (network only when invoked). |
+| `tutrex update apply --from-file <archive> [--checksums <SHA256SUMS>] [--approve]` | Verify SHA-256 (refuses unverified by default), stage, smoke-test, activate; previous kept. |
+| `tutrex update --rollback` | Reactivate the previous version. |
+| `tutrex install info [--json]` | Per-user installation record. |
+| `tutrex self-install --source <staged-dir> [--modify-path --approve]` | Used by archive installers; PATH change only with `--modify-path --approve`. |
+| `tutrex uninstall --approve` | Removes only the TUTREX install root (marker-checked). |
+
+## Other
+
+| Command | Description |
+| --- | --- |
+| `tutrex opencode check [--json]` | Detect OpenCode presence/version (TUTREX works without it). |
+| `tutrex opencode install-guide` | Print the official, approval-gated install path. |
+| `tutrex eval run [--json] [--out <file>]` | Offline agent-quality benchmarks (scope, planning, finding gate, hypotheses, learning defaults, event chain, template skills). Exits 1 on any failure. |

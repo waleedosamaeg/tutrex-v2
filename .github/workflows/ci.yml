@@ -1,0 +1,79 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.os }} / node ${{ matrix.node-version }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        node-version: ["22", "26"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+      - name: Build
+        shell: bash
+        run: npm run build
+      - name: Test
+        shell: bash
+        run: npm test
+
+  package:
+    name: package (${{ matrix.target }})
+    needs: test
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows-x64
+          - os: ubuntu-latest
+            target: linux-x64
+          - os: ubuntu-24.04-arm
+            target: linux-arm64
+          - os: macos-latest
+            target: macos-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+          cache: npm
+      - name: Install dependencies
+        shell: bash
+        run: npm ci
+      - name: Build release archive
+        shell: bash
+        run: node scripts/package-release.mjs --target ${{ matrix.target }}
+      - name: Smoke-test the bundled runtime (system Node removed from PATH)
+        shell: bash
+        run: |
+          shopt -s nullglob
+          archives=(dist-release/tutrex-*-${{ matrix.target }}.zip dist-release/tutrex-*-${{ matrix.target }}.tar.gz)
+          node scripts/smoke-release.mjs --archive "${archives[0]}"
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tutrex-${{ matrix.target }}
+          path: |
+            dist-release/tutrex-*.zip
+            dist-release/tutrex-*.tar.gz
+            dist-release/SHA256SUMS
+            dist-release/release-manifest.json
+          if-no-files-found: error
