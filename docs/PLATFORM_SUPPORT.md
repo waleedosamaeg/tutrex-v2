@@ -8,21 +8,17 @@ it works.
 
 ## Advertised at v1.0.0
 
+CI run [52974095830](https://github.com/waleedosamaeg/tutrex-v2/actions/runs/52974095830)
+(commit `5319629`, 2026-12-31): all 6 test jobs (Windows/Linux/macOS ×
+Node 22/26) and all 4 package jobs (build archive + clean-runtime smoke
+with system Node removed from PATH) passed.
+
 | Target | Status | Evidence |
 | --- | --- | --- |
-| Windows x64 | **Advertised** | Archive built locally 2026-12-30 (bundled Node 26.15.1, upstream SHA-256 verified); clean-runtime smoke PASS; Method A `install.cmd` verified end-to-end on a development machine (Windows, PowerShell Restricted policy). |
-
-## CI-configured, awaiting first green run (NOT yet advertised)
-
-These targets have CI packaging jobs defined (`.github/workflows/ci.yml`)
-but are **not advertised** until that CI run passes and this table is
-updated with the run reference:
-
-| Target | CI runner | Status |
-| --- | --- | --- |
-| Linux x64 | `ubuntu-latest` | configured; archive cross-builds with checksum+GPG-verified Linux Node binary, but not advertised until Linux CI smoke passes |
-| Linux ARM64 | `ubuntu-24.04-arm` | configured, not yet verified |
-| macOS ARM64 | `macos-latest` | configured, not yet verified |
+| Windows x64 | **Advertised** | CI package+smoke PASS (run above); also built locally with bundled Node 26.15.1 (upstream SHA-256 + GPG verified); Method A `install.cmd` verified end-to-end on a development machine (Windows, PowerShell Restricted policy), and by the user on Windows. |
+| Linux x64 | **Advertised** | CI package+smoke PASS on `ubuntu-latest` (run above). |
+| Linux ARM64 | **Advertised** | CI package+smoke PASS on `ubuntu-24.04-arm` (run above). |
+| macOS ARM64 | **Advertised** | CI package+smoke PASS on `macos-latest` (run above). |
 
 ## Not supported in v1
 
@@ -42,8 +38,8 @@ updated with the run reference:
   keys.openpgp.org by the signature's embedded keyid and records the
   outcome per artifact in `release-manifest.json`).
 - **Development runtime:** Node ≥ 22.14.0 (minimum). The full test suite
-  passes on 22.14.0 and on the bundled 26.15.1 (Windows x64). CI tests
-  22.x and 26.x on Windows/Linux/macOS runners.
+  passes on 22.x and 26.x across Windows/Linux/macOS CI runners
+  (6/6 test jobs in run 52974095830).
 - **OpenCode:** generated workspaces target the OpenCode V2 configuration
   schema (verified against the official docs for OpenCode 2.6.7).
   `tutrex doctor` reports the detected OpenCode version; TUTREX does not
@@ -56,5 +52,6 @@ updated with the run reference:
   on real WSL/Kali systems.
 - Clean-machine install tests are CI clean-runtime simulations (system Node
   removed from PATH), labeled as simulations — not bare-metal tests.
-- Linux/macOS shells (bash/zsh) are handled by the same code paths as CI
-  runners once those runs pass; until then they remain unverified claims.
+- Linux/macOS CI runners exercise bash paths for build/test/smoke; macOS
+  `zsh` interactive use remains unverified beyond CI (no interactive shell
+  testing), and bare-metal (non-CI) installs remain unverified everywhere.

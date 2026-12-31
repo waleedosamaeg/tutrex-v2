@@ -81,9 +81,13 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
 
 ## Known limitations (honest)
 
-- Linux/macOS/ARM64 are CI-configured but **not advertised** until their
-  first green CI package+smoke runs (no remote push was authorized, so CI
-  has not run yet).
+- Linux/macOS/ARM64 **were advertised 2026-12-31** after CI run
+  52974095830 went fully green (6/6 test jobs + 4/4 package jobs incl.
+  clean-runtime smoke). Windows ARM64 and macOS x64 remain unsupported
+  (no CI runners wired). Two CI-only bugs were found and fixed in the
+  process: templates' `.tutrex/` seeds were git-ignored (anchored the
+  ignore to repo root), and Windows CI needed System32 tar preference +
+  LF line endings.
 - Legacy `nodejs.org/dist/KEYS` now 404s; packaging falls back to the
   signer key from keys.openpgp.org by signature keyid (recorded in manifests).
 - Snapshot recovery restores sessions/tasks/findings/documents; journal
@@ -116,8 +120,8 @@ Repository: local only. **Nothing has been pushed; no GitHub Release published.*
 
 ## Next actions for the maintainer
 
-1. Push + run CI; advertise Linux/macOS targets only after green package
-   +smoke runs (update `docs/PLATFORM_SUPPORT.md`).
+1. ~~Push + run CI~~ — DONE 2026-12-31 (run 52974095830 fully green;
+   Linux/macOS now advertised in `docs/PLATFORM_SUPPORT.md`).
 2. Tag `v1.0.0` via the Release workflow when ready to publish
-   (explicit approval required — not done in this session).
+   (explicit approval required — not done yet).
 3. Real-machine WSL/Kali checks when available.
