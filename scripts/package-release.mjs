@@ -20,6 +20,10 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Prefer System32 bsdtar on Windows: Git's GNU tar misparses drive-letter paths.
+const TAR = process.platform === "win32" && fs.existsSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"))
+  ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+  : "tar";
 const args = process.argv.slice(2);
 const opt = (name, dflt) => {
   const i = args.indexOf(`--${name}`);
@@ -215,7 +219,7 @@ async function main() {
   const topDir = spec.file.replace(/\.(tar\.xz|tar\.gz|zip)$/, "");
   const member = `${topDir}/${spec.bin}`;
   const strip = spec.bin.split("/").length; // top(1) + bin path segments - 1 => strip to basename
-  run("tar", ["-xf", archivePath, "-C", nodeExtract, `--strip-components=${strip}`, member]);
+  run(TAR, ["-xf", archivePath, "-C", nodeExtract, `--strip-components=${strip}`, member]);
   const nodeBinSrc = path.join(nodeExtract, path.basename(spec.bin));
   if (!fs.existsSync(nodeBinSrc)) throw new Error(`bundled node binary missing in archive: ${spec.bin}`);
   const nodeBinDest = path.join(runtimeDir, path.basename(spec.bin));
@@ -227,8 +231,8 @@ async function main() {
   const archiveName = `${stageName}.${isWindows ? "zip" : "tar.gz"}`;
   const archiveOut = path.join(outDir, archiveName);
   if (fs.existsSync(archiveOut)) fs.rmSync(archiveOut);
-  if (isWindows) run("tar", ["-a", "-cf", archiveOut, "-C", stageParent, stageName]);
-  else run("tar", ["-czf", archiveOut, "-C", stageParent, stageName]);
+  if (isWindows) run(TAR, ["-a", "-cf", archiveOut, "-C", stageParent, stageName]);
+  else run(TAR, ["-czf", archiveOut, "-C", stageParent, stageName]);
   const digest = sha256File(archiveOut);
 
   const sumsOut = path.join(outDir, "SHA256SUMS");

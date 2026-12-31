@@ -16,6 +16,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 const args = process.argv.slice(2);
+// Prefer System32 bsdtar on Windows (Git's GNU tar misparses drive paths).
+const TAR = process.platform === "win32" && fs.existsSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"))
+  ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+  : "tar";
 function fail(msg) {
   console.error(`[FAIL] ${msg}`);
   process.exit(1);
@@ -41,7 +45,7 @@ async function main() {
     const archive = args[archiveIdx + 1];
     if (!archive || !fs.existsSync(archive)) fail(`--archive not found: ${archive}`);
     tmpWork = fs.mkdtempSync(path.join(os.tmpdir(), "tutrex-smoke-"));
-    const res = spawnSync("tar", ["-xf", archive, "-C", tmpWork], { encoding: "utf8", shell: false, timeout: 300000 });
+    const res = spawnSync(TAR, ["-xf", archive, "-C", tmpWork], { encoding: "utf8", shell: false, timeout: 300000 });
     if (res.status !== 0) fail(`tar extract failed: ${(res.stderr || "").slice(0, 400)}`);
     stageRoot = tmpWork;
   }

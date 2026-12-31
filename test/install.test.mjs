@@ -117,7 +117,10 @@ test("update from a release archive verifies SHA-256 and rejects mismatches", (t
   const tarArgs = process.platform === "win32"
     ? ["-a", "-cf", archivePath, "-C", path.dirname(staged2), path.basename(staged2)]
     : ["-czf", archivePath, "-C", path.dirname(staged2), path.basename(staged2)];
-  const tarRes = spawnSync("tar", tarArgs, { encoding: "utf8", timeout: 300000 });
+  const tarBin = process.platform === "win32" && fs.existsSync(path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe"))
+    ? path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe")
+    : "tar";
+  const tarRes = spawnSync(tarBin, tarArgs, { encoding: "utf8", timeout: 300000 });
   assert.equal(tarRes.status, 0, tarRes.stderr);
   const digest = createHash("sha256").update(fs.readFileSync(archivePath)).digest("hex");
   fs.writeFileSync(path.join(archiveDir, "SHA256SUMS"), `${digest}  ${archiveName}\n`);

@@ -47,7 +47,7 @@ test("all expected commands and skills are generated with real content", (t) => 
     const p = path.join(projectDir, ".opencode", "skills", skill, "SKILL.md");
     assert.ok(fs.existsSync(p), `skill ${skill}`);
     const text = fs.readFileSync(p, "utf8");
-    assert.match(text, /^---\nname:/m, skill);
+    assert.match(text, /^---\r?\nname:/m, skill);
     assert.match(text, /description:/, skill);
   }
 });
@@ -56,7 +56,7 @@ test("agents carry valid V2 frontmatter (description + mode, no legacy fields)",
   const { projectDir } = makeProject(t);
   for (const agent of ["tutrex", "methodology-planner", "learning-tutor", "quality-reviewer"]) {
     const text = fs.readFileSync(path.join(projectDir, ".opencode", "agents", `${agent}.md`), "utf8");
-    assert.match(text, /^---\ndescription:/m, agent);
+    assert.match(text, /^---\r?\ndescription:/m, agent);
     assert.match(text, /mode: (primary|subagent|all)/, agent);
     assert.ok(!/^permission:/m.test(text), `${agent} uses legacy permission field`);
     assert.ok(!/^tools:/m.test(text), `${agent} uses legacy tools field`);

@@ -165,11 +165,24 @@ export function uninstallInstall(opts: { root?: string; approve?: boolean } = {}
   return { removed };
 }
 
+/**
+ * Preferred tar executable. On Windows, Git's GNU tar often precedes the
+ * system bsdtar on PATH and misparses drive-letter paths (`D:\...`) as
+ * remote hosts ("Cannot connect to D:"). Prefer System32\tar.exe there.
+ */
+export function systemTarCommand(): string {
+  if (process.platform === "win32") {
+    const candidate = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "tar.exe");
+    if (fs.existsSync(candidate)) return candidate;
+  }
+  return "tar";
+}
+
 /** Extract a release archive (tar/tar.gz/zip via the system tar). */
 export function extractArchive(archivePath: string, destDir: string): void {
   fs.mkdirSync(destDir, { recursive: true });
   // POSIX tar and Windows bsdtar both handle zip/gz via `tar -xf`.
-  const res = spawnSync("tar", ["-xf", archivePath, "-C", destDir], { encoding: "utf8", shell: false, timeout: 120000 });
+  const res = spawnSync(systemTarCommand(), ["-xf", archivePath, "-C", destDir], { encoding: "utf8", shell: false, timeout: 120000 });
   if (res.status !== 0) {
     throw new TutrexError(`failed to extract archive with system tar: ${(res.stderr ?? "").trim().slice(0, 400)}`, "E_INSTALL");
   }
