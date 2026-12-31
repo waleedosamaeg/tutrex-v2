@@ -57,7 +57,8 @@ Run the S0–S10 loop; do not skip verification to "save time".
    URLs, urlscan *search* only, ASN/permutation ideas stay observations
    until scope is promoted. Route all output through `tutrex recon ingest`;
    never hand-interpret raw dumps into facts.
-   **CDN edge? Not finished recon:** detect the edge first (headers/CNAME/
+   **CDN edge? Hunt the origin BEFORE any active recon or fuzzing:**
+   detect the edge first (headers/CNAME/
    provider ranges via `cdncheck` — D0 in
    references/origin-ip-discovery.md). Hunt the origin (grey-cloud names,
    CT, mail/DNS records, cert reuse, favicon/JARM fingerprints, AAAA) and
@@ -66,6 +67,15 @@ Run the S0–S10 loop; do not skip verification to "save time".
    3-of-4 with a negative control. No-origin cases (tunnels, Workers/Pages,
    serverless edges) are reported as "no origin" and testing pivots to the
    edge (D6). If the programme excludes origin IPs, stop (OI-55).
+   **Sequence rule:** once an origin is verified and scope-promoted, run
+   the active steps (httpx/dnsx probing, katana crawling, ffuf content
+   discovery, port checks) against the **origin directly** with Host/SNI
+   set to the target name — that avoids edge WAF/bot blocks, challenges,
+   and edge rate-limiting distorting results. Fall back to testing through
+   the edge only when no origin was verified, the origin firewalls to
+   provider ranges, mTLS origin-pull blocks direct access, or the
+   programme excludes origin IPs. Always record which path was used
+   (origin-direct vs through-edge) in the evidence refs.
 4. **S3 Normalise.** Deterministic parsers only (`recon ingest`). Record the
    run, dedupe against known values, and keep unparsed output as raw
    evidence asserted as nothing. Version matters: record tool + version.
@@ -86,6 +96,11 @@ Run the S0–S10 loop; do not skip verification to "save time".
    and re-plan. No unbounded fuzzing; content discovery uses curated short
    SecLists subsets only (`Discovery/Web-Content/common.txt`,
    `Discovery/DNS/subdomains-top1mil-5000.txt`), never password lists.
+   Targeting: when a verified, scope-promoted origin exists, probes and
+   fuzzing go to the origin directly (Host/SNI = target) to avoid edge
+   blocks distorting results; otherwise they go through the edge. Record
+   the path used per artifact — a flaw reachable only origin-direct is
+   reported with that reachability stated, never presented as edge-reachable.
 8. **S7 Verify.** Baseline vs injected diff, double-confirm (repeat the
    proof once, ideally hour/role-separated), OOB callback where the class
    is blind, and a reproducible PoC written so a stranger can re-run it.

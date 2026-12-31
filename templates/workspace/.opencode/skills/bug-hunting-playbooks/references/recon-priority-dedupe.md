@@ -26,6 +26,16 @@ sections + recon observations + finding links):
 | Ports/services (direct) | nmap after passive data | — | Scope + approval + budget + lock |
 | Content discovery | ffuf with curated short SecLists subset | — | Never password lists; never unbounded |
 
+**Sequencing rule:** the httpx/dnsx/katana/ffuf/nmap rows are the *active*
+steps. If D0 detection says CDN and D2 verified an origin (scope-promoted),
+run those active steps against the origin **first** (Host/SNI = target
+name) — fuzzing and crawling the edge first burns budget on WAF blocks,
+JS challenges, and edge rate limits and teaches you about the CDN, not the
+app. Only when no origin verifies (or the origin only accepts provider
+ranges / mTLS / the programme excludes origins) do the same steps run
+through the edge, and the path used is recorded per run. Passive rows
+(subfinder, CT, Wayback, mail/DNS records) always come before both.
+
 Exact wordlists (shared SecLists dataset, selected per task):
 `Discovery/Web-Content/common.txt` for web paths,
 `Discovery/DNS/subdomains-top1mil-5000.txt` for DNS names. Route output
