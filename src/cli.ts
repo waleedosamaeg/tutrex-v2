@@ -25,7 +25,7 @@ import {
 } from "./commands/intel.js";
 import { cmdToolsList, cmdToolsCheck, cmdToolsInstall, cmdToolsRemove, cmdToolsVerify, cmdToolsAdd } from "./commands/tools.js";
 import { cmdReconIngest, cmdReconRuns, cmdReconObservations } from "./commands/recon.js";
-import { cmdCapabilitiesPlan, cmdCapabilitiesOptin, cmdCapabilitiesOptout } from "./commands/capabilities.js";
+import { cmdCapabilitiesPlan, cmdCapabilitiesOptin, cmdCapabilitiesOptout, cmdCapabilitiesStatus } from "./commands/capabilities.js";
 import {
   cmdSkillsList, cmdSkillsSearch, cmdSkillsCreate, cmdSkillsImport, cmdSkillsAdd,
   cmdSkillsValidate, cmdSkillsTest, cmdSkillsDiff, cmdSkillsUpdate, cmdSkillsRollback,
@@ -108,12 +108,13 @@ Tools & capabilities (approval-gated; separate from installing TUTREX itself):
   tools add <definition.yaml> [--force]
 
 Recon ingest (deterministic parsing + run registry; executes nothing):
-  recon ingest --source <id> --file <path> --query <q> [--asset <ref>] [--question <q>] [--ttl-days <n>] [--force] [--json]
+  recon ingest --source <id> --file <path> --query <q> [--asset <ref>] [--question <q>] [--ttl-days <n>] [--units <n>] [--via <how>] [--force] [--json]
   recon runs [--question <q>] [--source <id>] [--json] | recon observations [--class <c>] [--source <id>] [--json]
 
 Capability planner (deterministic, explainable; dry-run by default):
   capabilities plan [--profile recon-passive|recon-full|recon-active] [--asset <ref>] [--exclude <id>] [--only <id>] [--dry-run] [--apply --approve] [--json]
   capabilities optin <service> [--approve] | capabilities optout <service>   Record per-service opt-in/out for this project (env keys by name only, never values).
+  capabilities status [--json]               Per-service env presence (names only) + recorded opt-in + metering-budget remaining; datasets/harness states.
 
 Skills (shared library + per-project installs; user skills are never silently overwritten):
   skills list [--global|--project] [--json]
@@ -354,7 +355,8 @@ async function main(argv: string[]): Promise<number> {
       if (sub === "plan" || sub === "") await cmdCapabilitiesPlan(tail);
       else if (sub === "optin") await cmdCapabilitiesOptin(tail);
       else if (sub === "optout" || sub === "opt-out") await cmdCapabilitiesOptout(tail);
-      else throw new TutrexError(`unknown capabilities subcommand "${sub}" (plan|optin|optout)`, "E_USAGE", EXIT.USAGE);
+      else if (sub === "status") cmdCapabilitiesStatus(tail);
+      else throw new TutrexError(`unknown capabilities subcommand "${sub}" (plan|optin|optout|status)`, "E_USAGE", EXIT.USAGE);
       break;
     case "skills":
       if (sub === "list" || sub === "") cmdSkillsList(tail);

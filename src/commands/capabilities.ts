@@ -1,6 +1,7 @@
 import { TutrexError, EXIT, nowIso } from "../errors.js";
 import { sha256 } from "../atomic.js";
-import { opt, has, pos, requireArg, print, confirmAction, optList, type CmdCtx } from "./common.js";
+import { opt, has, pos, requireArg, print, confirmAction, optList, withProject, type CmdCtx } from "./common.js";
+import { serviceEnvNames } from "../tools/registry.js";
 import { openProject, exportProjectState, loadScopeFile } from "../state/project.js";
 import { entriesWithStatus, installToolWithProject } from "./tools.js";
 import { detectPlatform } from "../platform.js";
@@ -160,6 +161,42 @@ async function serviceOptInOut(ctx: CmdCtx, mode: "optin" | "optout"): Promise<v
   } finally {
     p.store.close();
   }
+}
+
+export function cmdCapabilitiesStatus(ctx: CmdCtx): void {
+  withProject((p) => {
+    const entries = entriesWithStatus(p);
+    const budgets = new Map(p.store.getBudgets().map((b) => [b.key, b]));
+    const services = entries.filter((e) => e.kind === "external-service").map((e) => {
+      const envNames = serviceEnvNames(e);
+      const envPresent = envNames.length === 0 || envNames.every((n) => typeof process.env[n] === "string" && (process.env[n] as string).length > 0);
+      const latest = p.store.latestApprovalDecision("service.optin", e.id);
+      const budgetKey = `service:${e.id}:queries`;
+      const budget = budgets.get(budgetKey);
+      return {
+        id: e.id, kind: e.kind, mode: e.mode, egressLevel: e.egressLevel,
+        authType: e.auth?.type ?? "none", envNames, envPresent,
+        state: e.status.state, health: e.status.health, location: e.status.location,
+        optedIn: latest?.status === "granted", optInDecision: latest?.status ?? null,
+        budgetKey, budgetConfigured: !!budget,
+        budgetUsed: budget?.used, budgetLimit: budget?.limit,
+        budgetRemaining: budget ? budget.limit - budget.used : null,
+        parserId: e.parserId,
+      };
+    });
+    const datasets = entries.filter((e) => e.kind === "dataset").map((e) => ({ id: e.id, state: e.status.state, health: e.status.health, path: e.status.path }));
+    const harnessCapabilities = entries.filter((e) => e.kind === "harness-capability").map((e) => ({ id: e.id, state: e.status.state, note: "self-reported by the running Agent" }));
+    const data = { generatedAt: nowIso(), services, datasets, harnessCapabilities };
+    if (ctx.json) { print(ctx, "", data); return; }
+    console.log("External services (env presence + recorded opt-in + metering budget; key VALUES are never shown):");
+    for (const s of services) {
+      console.log(`- ${s.id}: env ${s.envNames.length ? s.envNames.map((n) => `${n}=${s.envPresent ? "set" : "unset"}`).join(", ") : "not required"} | opt-in=${s.optInDecision ?? "none"} | budget ${s.budgetKey}=${s.budgetConfigured ? `${s.budgetRemaining} left (${s.budgetUsed}/${s.budgetLimit})` : "UNSET"}`);
+    }
+    console.log("Datasets:");
+    for (const d of datasets) console.log(`- ${d.id}: ${d.state}${d.health ? ` (${d.health})` : ""}${d.path ? ` at ${d.path}` : ""}`);
+    console.log("Harness capabilities (self-reported by the running Agent):");
+    for (const h of harnessCapabilities) console.log(`- ${h.id}: ${h.state}`);
+  }, { exportAfter: false });
 }
 
 export async function cmdCapabilitiesOptin(ctx: CmdCtx): Promise<void> { return serviceOptInOut(ctx, "optin"); }

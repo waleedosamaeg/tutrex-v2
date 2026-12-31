@@ -54,6 +54,15 @@ All notable changes to TUTREX are documented here.
   verification); and a `plan next` rule recommending the planner in recon
   phase before any runs are recorded. 5 more tests (16 capability tests
   total).
+- **Phase C:** provider execution workflow under recorded opt-ins —
+  `tutrex capabilities status` (live env presence by name, latest opt-in
+  decision, metering-budget remaining per service); official-CLI/curl
+  guidance baked into the Shodan/Censys/urlscan catalog entries (TUTREX
+  itself never calls providers, so keys never enter CLI logs);
+  `recon ingest --units <n> --via <how>` records metered consumption
+  against `service:<source>:queries` with opt-in gating and
+  block-before-persist on unset/exhausted budgets, plus query provenance
+  in run records. 3 more tests (19 capability tests total).
 
 ### Study Journey (`/study`)
 

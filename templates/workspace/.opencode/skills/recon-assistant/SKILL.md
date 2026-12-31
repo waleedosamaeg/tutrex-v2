@@ -58,6 +58,23 @@ the same host from ≥2 distinct sources upgrades its confidence hint
 (never to verified on passive data alone); passive-index IPs classify as
 `shared-infrastructure`, never ownership.
 
+## Provider execution workflow (Phase C)
+
+TUTREX itself never calls Shodan/Censys/urlscan (keys must not enter CLI
+logs). The Agent executes approved queries with the OFFICIAL tooling
+(Shodan/Censys CLI, or curl for urlscan search) using keys read from
+environment variables by the shell/tool — never echoed, pasted into
+commands TUTREX logs, or written to any project file. Gate order is
+mandatory: `tutrex capabilities optin <service>` recorded →
+`tutrex capabilities status` shows env set + opt-in + budget headroom →
+run the query for AUTHORIZED domains/IPs only, saving raw JSON to a file →
+`tutrex recon ingest --source <id> --file <raw> --query <q> --units <n>
+--via <curl / shodan-cli / censys-cli / browser / file>` records provenance and
+consumes the metering budget (over-budget ingest is blocked; raise the
+budget deliberately, never bypass with silent retries). Output obtained
+without metered API calls (web UI export) ingests with `--units 0`.
+Shared-infrastructure IPs from passive indexes stay observations.
+
 ## Workflow
 
 1. Start passive: user-provided material, records, and approved passive

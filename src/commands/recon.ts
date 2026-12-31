@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { TutrexError, EXIT, nowIso } from "../errors.js";
 import { withProject, opt, has, print, type CmdCtx } from "./common.js";
 import { loadScopeFile } from "../state/project.js";
+import { loadProjectTools } from "../tools/registry.js";
 import { atomicWriteFile, sha256 } from "../atomic.js";
 import { tutrexDir } from "../paths.js";
 import { redactSecrets } from "../redact.js";
@@ -29,6 +30,12 @@ interface ReconRunRecord {
   session?: string;
   task?: string;
   notes?: string[];
+  /** Metered units recorded against service:<source>:queries (Phase C). */
+  unitsSpent?: number;
+  budgetKey?: string;
+  budgetRemainingAfter?: number;
+  /** How the output was obtained (curl|shodan-cli|browser|file|...), provenance only. */
+  via?: string;
 }
 
 interface StoredObservation {
@@ -58,6 +65,11 @@ export function cmdReconIngest(ctx: CmdCtx): void {
   const ttlDays = ttlRaw !== undefined ? Number(ttlRaw) : ttlDaysForQuestion(question);
   if (!Number.isFinite(ttlDays) || ttlDays < 0) throw new TutrexError("--ttl-days must be a non-negative number", "E_USAGE", EXIT.USAGE);
   const force = has(ctx, "force");
+  const unitsRaw = opt(ctx, "units");
+  const units = unitsRaw !== undefined ? Number(unitsRaw) : 0;
+  if (!Number.isInteger(units) || units < 0) throw new TutrexError("--units must be a non-negative integer (metered provider units this output cost)", "E_USAGE", EXIT.USAGE);
+  const via = opt(ctx, "via");
+  if (via !== undefined && !/^[a-z0-9][a-z0-9-]{0,31}$/i.test(via)) throw new TutrexError("--via must be a short provenance label like curl|shodan-cli|browser|file", "E_USAGE", EXIT.USAGE);
 
   const text = file === "-"
     ? fs.readFileSync(0, "utf8")
@@ -136,6 +148,34 @@ export function cmdReconIngest(ctx: CmdCtx): void {
     }
     if (parsed.unparsed) counts.unparsed = 1;
 
+    // Phase C metering: --units records what this externally-obtained
+    // output cost against service:<source>:queries. Gated on the recorded
+    // opt-in; an exhausted/unset budget stops the ingest before anything
+    // is persisted (raise the budget, then re-ingest the same file).
+    let unitsSpent: number | undefined;
+    let budgetKey: string | undefined;
+    let budgetRemainingAfter: number | undefined;
+    if (units > 0) {
+      const entry = loadProjectTools(p.projectDir).entries.find((e) => e.id === source);
+      if (!entry || entry.kind !== "external-service") {
+        throw new TutrexError(`--units applies to external-service sources only; "${source}" is ${entry ? entry.kind : "unknown"}. Use --units 0 for locally-produced output.`, "E_USAGE", EXIT.USAGE);
+      }
+      if ((entry.auth?.type === "api-key" || entry.auth?.type === "account") && p.store.latestApprovalDecision("service.optin", source)?.status !== "granted") {
+        throw new TutrexError(`service "${source}" has no recorded opt-in in this project; run \`tutrex capabilities optin ${source}\` first (env presence alone never enables it). Nothing was consumed or ingested.`, "E_APPROVAL_REQUIRED", EXIT.APPROVAL_REQUIRED);
+      }
+      budgetKey = `service:${source}:queries`;
+      try {
+        const consumed = p.store.consumeBudget(budgetKey, units);
+        unitsSpent = units;
+        budgetRemainingAfter = consumed.limit - consumed.used;
+      } catch (e) {
+        if ((e as { code?: string }).code === "E_VALIDATION") {
+          throw new TutrexError(`no budget configured for "${budgetKey}"; set one first (tutrex sessions budget set ${budgetKey} <limit>) or ingest with --units 0 if this output cost no metered units. Nothing was consumed or ingested.`, "E_USAGE", EXIT.USAGE);
+        }
+        throw e;
+      }
+    }
+
     // Redacted copy kept as raw evidence under the project's evidence dir
     // (git-ignored in generated workspaces); the full-precision hash above
     // is computed over the original output.
@@ -152,12 +192,16 @@ export function cmdReconIngest(ctx: CmdCtx): void {
       rawRef, rawSha256, counts, total: classified.length,
       session: opt(ctx, "session"), task: opt(ctx, "task"),
       notes: parsed.notes.length ? parsed.notes : undefined,
+      ...(unitsSpent !== undefined ? { unitsSpent, budgetKey, budgetRemainingAfter } : {}),
+      ...(via ? { via } : {}),
     };
     runs.push(run);
     p.store.putDoc("recon-runs", { runs });
     p.store.putDoc("recon-observations", { observations: stored });
     p.store.recordEvent(parsed.unparsed ? "ReconIngestUnparsed" : "ReconIngested", {
       runId, source, question, queryHash: queryHash.slice(0, 12), format: parsed.format, counts, total: classified.length, rawRef,
+      ...(unitsSpent !== undefined ? { unitsSpent, budgetKey, budgetRemainingAfter } : {}),
+      ...(via ? { via } : {}),
     }, { sessionId: opt(ctx, "session") ?? undefined, taskId: opt(ctx, "task") ?? undefined });
 
     const candidates = classified.filter((c) => c.classification === "candidate-new").map((c) => c.value);
@@ -165,6 +209,8 @@ export function cmdReconIngest(ctx: CmdCtx): void {
       skipped: false, runId, source, question, query, status: run.status, format: parsed.format,
       total: classified.length, counts, candidates,
       rawRef, rawSha256, ttlDays,
+      ...(unitsSpent !== undefined ? { unitsSpent, budgetKey, budgetRemainingAfter } : {}),
+      ...(via ? { via } : {}),
       next: parsed.unparsed
         ? "Output was stored unparsed (no parser matched); nothing was asserted. Inspect the raw ref or fix the format/source."
         : "Review candidates: promote with `tutrex scope add pending <target>` and record map facts with `tutrex appmap add` (unverified until direct evidence).",

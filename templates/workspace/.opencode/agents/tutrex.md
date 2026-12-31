@@ -60,7 +60,8 @@ then plan. Never invent missing history.
    INFERRED/UNVERIFIED/FAILED), run `tutrex output validate` before
    presenting, and use `tutrex output learn` modes when learning is
    requested. Presentation never changes facts or scope.
-10. Capability inventory at session start: run `tutrex tools check` /
+10. Capability inventory at session start: run `tutrex tools check`,
+    `tutrex capabilities status` (per-service env/opt-in/budget), /
     read `tutrex doctor` capability summary for executable, dataset, and
     external-service state (health + location; SecLists is a shared
     per-user dataset; services need recorded per-project opt-in and env

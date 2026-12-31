@@ -8,9 +8,9 @@ phases in §7 after the then-current work is committed (see Coordination
 note in §9). A follow-up strengthening review (§11) was adopted in full
 the same day; §11 supersedes earlier broader wording where they conflict.
 **Phase A (expanded, §11.14) is implemented** on branch
-`feat/capability-layer-phase-a` (unreleased; see §11.15), and **Phase B
-is implemented** on the same branch (§11.16) — Phase C and the deferred
-follow-ups are not.
+`feat/capability-layer-phase-a` (unreleased; see §11.15), **Phase B is
+implemented** on the same branch (§11.16), and **Phase C is implemented**
+(§11.17) — only the deferred follow-ups (§11.11) remain unimplemented.
 
 ## 1. Origin (the two suggestions, developed)
 
@@ -510,3 +510,25 @@ opt-in/budget CLI flow, browser/JS ingest, corroboration, atomic update
 against a local git fixture, plan-next transition). Explicitly NOT in
 Phase B: provider execution (Phase C), WSL/Kali execution, Docker
 methods (deferred, §11.11).
+
+### 11.17 Phase C implementation status (2027-01-01, unreleased)
+
+Implemented on the same branch in a follow-up commit (Phases A/B and the
+concurrent `/help` feature were committed separately first, in that
+order). Phase C ships the *execution workflow*, honoring §8's rejection
+of CLI-side provider calls: `tutrex capabilities status` (live env
+presence by name, latest opt-in decision, recorded health,
+metering-budget remaining per service); official execution guidance in
+the Shodan/Censys/urlscan catalog entries (official CLIs / urlscan search
+API, keys read from the environment by the Agent's own shell/tooling,
+authorized assets only); and metering/provenance at ingest time —
+`recon ingest --units <n>` consumes `service:<source>:queries` after the
+opt-in gate (unset or exhausted budgets block before anything persists;
+`--units 0`, the default, for non-metered retrieval) and `--via <label>`
+stamps how output was obtained into the run record, journal event, and
+JSON output. The recon skill documents the mandatory gate order (optin →
+status → query → ingest). Tests: 3 additional (19 capability tests total:
+status view, opt-in-gated consumption + over-budget block +
+non-service `--units` rejection, catalog guidance). Still deferred,
+unchanged: WSL/Kali *execution*, Docker methods/execution, broader eval
+corpus (§11.11).

@@ -391,3 +391,64 @@ test("plan next: recon phase with no runs recommends the capability planner; aft
   const after = JSON.parse(runIn(project, ["plan", "next", "--json"]).stdout);
   assert.ok(!/capabilities plan/.test(after.recommended), `moved on from planner advice: ${after.recommended}`);
 });
+
+// ---- Capability Layer Phase C ----
+
+test("capabilities status: env presence, recorded opt-in, and budget remaining per service", (t) => {
+  const project = makeProject(t);
+  assert.equal(runIn(project, ["capabilities", "optin", "shodan", "--approve"]).status, 0);
+  project.env.SHODAN_API_KEY = "status-test-key";
+  assert.equal(runIn(project, ["sessions", "budget", "set", "service:shodan:queries", "5"]).status, 0);
+  const status = JSON.parse(runIn(project, ["capabilities", "status", "--json"]).stdout);
+  const shodan = status.services.find((s) => s.id === "shodan");
+  assert.equal(shodan.envPresent, true);
+  assert.equal(shodan.optedIn, true);
+  assert.equal(shodan.budgetRemaining, 5);
+  assert.equal(status.services.find((s) => s.id === "censys").optedIn, false);
+  assert.ok(status.datasets.some((d) => d.id === "seclists"));
+  assert.ok(status.harnessCapabilities.some((h) => h.id === "browser-inapp"));
+  assert.ok(!JSON.stringify(status).includes("status-test-key"), "key value never surfaces");
+});
+
+test("recon ingest --units: opt-in gated metering consumption, over-budget blocks before persist", (t) => {
+  const project = makeProject(t);
+  const fixture = path.join(project.projectDir, "shodan.json");
+  fs.writeFileSync(fixture, JSON.stringify({ matches: [{ ip_str: "203.0.113.10", hostnames: ["api.example.com"] }] }));
+  // No opt-in yet: refused, nothing consumed.
+  const denied = runIn(project, ["recon", "ingest", "--source", "shodan", "--file", fixture, "--query", "example.com", "--units", "1"]);
+  assert.equal(denied.status, 5, denied.stdout + denied.stderr);
+  assert.match(denied.stderr, /opt-in/);
+  assert.equal(runIn(project, ["capabilities", "optin", "shodan", "--approve"]).status, 0);
+  assert.equal(runIn(project, ["sessions", "budget", "set", "service:shodan:queries", "5"]).status, 0);
+  const ok = JSON.parse(runIn(project, ["recon", "ingest", "--source", "shodan", "--file", fixture, "--query", "example.com", "--units", "2", "--via", "shodan-cli", "--json"]).stdout);
+  assert.equal(ok.unitsSpent, 2);
+  assert.equal(ok.budgetRemainingAfter, 3);
+  assert.equal(ok.via, "shodan-cli");
+  const runs = JSON.parse(runIn(project, ["recon", "runs", "--source", "shodan", "--json"]).stdout);
+  assert.equal(runs.length, 1);
+  assert.equal(runs[0].unitsSpent, 2);
+  // Over-budget: blocked before persist (different query avoids the TTL skip).
+  const over = runIn(project, ["recon", "ingest", "--source", "shodan", "--file", fixture, "--query", "other.example.org", "--units", "99"]);
+  assert.equal(over.status, 4, over.stdout + over.stderr);
+  assert.match(over.stderr, /budget/);
+  const runsAfter = JSON.parse(runIn(project, ["recon", "runs", "--source", "shodan", "--json"]).stdout);
+  assert.equal(runsAfter.length, 1, "blocked ingest recorded no run");
+  // --units on a non-service source is a usage error.
+  const bad = runIn(project, ["recon", "ingest", "--source", "subfinder", "--file", fixture, "--query", "example.com", "--units", "1"]);
+  assert.equal(bad.status, 2, bad.stdout + bad.stderr);
+  assert.match(bad.stderr, /external-service/);
+});
+
+test("catalog Phase C guidance: official execution workflows without TUTREX calling providers", (t) => {
+  const project = makeProject(t);
+  const list = JSON.parse(runIn(project, ["tools", "list", "--json"]).stdout);
+  const guidance = (id) => list.find((e) => e.id === id).installMethods.map((m) => m.instructions ?? "").join("\n");
+  assert.match(guidance("shodan"), /shodan search/);
+  assert.match(guidance("shodan"), /never calls Shodan itself/);
+  assert.match(guidance("censys"), /OFFICIAL Censys CLI/);
+  assert.match(guidance("urlscan"), /urlscan\.io\/api\/v1\/search/);
+  for (const id of ["shodan", "censys", "urlscan"]) {
+    assert.match(guidance(id), /recon ingest --source/);
+    assert.match(guidance(id), /--units 1/);
+  }
+});

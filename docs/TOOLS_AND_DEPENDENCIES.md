@@ -71,6 +71,18 @@ hints, passive-index IPs classify as shared-infrastructure, and shared
 datasets refresh via **atomic clone-verify-swap updates** under an
 exclusive dataset lock (`tutrex tools update <dataset> --approve`).
 
+Phase C completes the provider story **without TUTREX calling providers
+itself** (keys would enter process logs): catalog guidance for
+Shodan/Censys/urlscan now documents the official execution workflow —
+recorded opt-in (`capabilities optin`), env-held keys,
+`tutrex capabilities status` to verify env/opt-in/budget headroom, the
+Agent runs the official CLI or curl search itself for authorized
+assets and saves raw JSON, then `tutrex recon ingest --source <id>
+--file <raw> --query <q> --units <n> --via <how>` records provenance in
+the run registry and consumes the `service:<id>:queries` metering
+budget (blocked before persist when unconfigured or exhausted;
+`--units 0` for non-metered retrieval such as a web-UI export).
+
 ## Approval workflow (enforced by the CLI)
 
 ```bash
