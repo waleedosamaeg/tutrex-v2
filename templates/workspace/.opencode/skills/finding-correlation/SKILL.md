@@ -41,7 +41,11 @@ what to validate next (`findings chains`, keystone guidance in `plan next`).
    `tutrex findings suggest`; propose semantic links the rules missed via
    `tutrex findings link <from> --to <to> --type enables` (starts suggested).
 4. **Challenge chains.** Run `tutrex findings chains`: verify reachability
-   from the declared starting state, hop direction, and cycles. A chain is
+   from the declared starting state, hop direction, and cycles. Chains
+   marked ★sensitive touch sensitive AppMap components/data (findings join
+   the map via `--component`/`--component-id`; map entries carry
+   `--sensitivity`) and are prioritized first — validate/repair those paths
+   before equally-confident chains on low-value surface. A chain is
    confirmed only when every node is validated/confirmed AND every hop is
    confirmed — otherwise it stays a candidate, and its combined severity is
    a candidate for reviewer judgment, never a finding upgrade. Unreachable

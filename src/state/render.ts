@@ -46,8 +46,9 @@ export function renderStatusMarkdown(snapshot: Record<string, unknown>): string 
   lines.push(`- Total: ${findings.length} · Confirmed/validated: ${findings.filter((f) => ["confirmed", "validated"].includes(String(f.status))).length} · Suspected/unverified: ${findings.filter((f) => ["observed", "suspected"].includes(String(f.status))).length}`);
   const graphLinks = ((snapshot.findingLinks as unknown[]) ?? []) as unknown as FindingLink[];
   if (findings.length || graphLinks.length) {
-    const graph = analyzeFindingGraph(findings as unknown as Finding[], graphLinks);
-    lines.push(`- Graph: ${graphLinks.length} link(s) · ${graph.pendingSuggestions} suggested pending · ${graph.confirmedChains} confirmed / ${graph.candidateChains} candidate chain(s)${graph.keystones[0] ? ` · keystone: ${graph.keystones[0].findingId}` : ""}`);
+    const appMap = ((snapshot.documents as Record<string, unknown> | undefined)?.applicationMap as Record<string, unknown> | undefined) ?? null;
+    const graph = analyzeFindingGraph(findings as unknown as Finding[], graphLinks, { appMap });
+    lines.push(`- Graph: ${graphLinks.length} link(s) · ${graph.pendingSuggestions} suggested pending · ${graph.confirmedChains} confirmed / ${graph.candidateChains} candidate chain(s)${graph.sensitiveChains ? ` · ★ ${graph.sensitiveChains} sensitive` : ""}${graph.keystones[0] ? ` · keystone: ${graph.keystones[0].findingId}` : ""}`);
   }
   lines.push("");
   lines.push("## Coordination");

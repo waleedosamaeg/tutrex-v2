@@ -50,16 +50,17 @@ export function generateReport(input: {
   scope: ScopeConfig | null;
   findings: Finding[];
   links?: FindingLink[];
+  appMap?: Record<string, unknown>;
   hypotheses?: Array<Record<string, unknown>>;
   coverage?: { domains?: Array<Record<string, unknown>> };
   tasks?: Array<Record<string, unknown>>;
   generatedAt: string;
 }): string {
   const { type, findings } = input;
-  const graph = analyzeFindingGraph(findings, input.links ?? []);
+  const graph = analyzeFindingGraph(findings, input.links ?? [], { appMap: input.appMap ?? null });
   const byId = new Map(findings.map((f) => [f.id, f]));
   const chainLine = (c: ReturnType<typeof analyzeFindingGraph>["chains"][number]) =>
-    `- ${c.path.map((id) => `${id} (${redactSecrets(byId.get(id)?.title ?? id)})`).join(" -> ")} — combined-severity candidate **${c.combinedSeverityCandidate}**, confidence ${c.confidence}, ${c.reachable ? "reachable" : "NOT reachable"} from anonymous (chain status: ${c.status})`;
+    `- ${c.path.map((id) => `${id} (${redactSecrets(byId.get(id)?.title ?? id)})`).join(" -> ")} — combined-severity candidate **${c.combinedSeverityCandidate}**, confidence ${c.confidence}, ${c.reachable ? "reachable" : "NOT reachable"} from anonymous (chain status: ${c.status})${c.sensitive ? " · ★ touches sensitive components/data" : ""}`;
   const chainsSection = graph.chains.length
     ? [
         ...(graph.chains.filter((c) => c.status === "confirmed").length
@@ -84,7 +85,10 @@ export function generateReport(input: {
       const clusterLine = graph.clusters.length
         ? `\nRoot-cause theme(s): ${graph.clusters.map((c) => `${c.findingIds.length} findings share one root cause (${c.findingIds.join(", ")})`).join("; ")}.`
         : "";
-      return `${header}\n## Summary\n\n${confirmed.length} confirmed/validated finding(s) (${bySev}). ${suspected.length} unverified observation(s) are excluded from confirmed counts. Derived attack chains: ${graph.confirmedChains} confirmed, ${graph.candidateChains} candidate (candidates are never counted as confirmed).${keystoneLine}${clusterLine}\n\n## Confirmed issues (title + severity)\n${confirmed.length ? confirmed.map((f) => `- **${redactSecrets(f.title)}** (${f.severity}) — ${redactSecrets(f.affectedAsset)}`).join("\n") : "- none"}\n\n## Attack chains\n${chainsSection}\n`;
+      const sensitiveLine = graph.sensitiveChains
+        ? `\n★ ${graph.sensitiveChains} chain(s) touch sensitive components/data — prioritize those attack paths.`
+        : "";
+      return `${header}\n## Summary\n\n${confirmed.length} confirmed/validated finding(s) (${bySev}). ${suspected.length} unverified observation(s) are excluded from confirmed counts. Derived attack chains: ${graph.confirmedChains} confirmed, ${graph.candidateChains} candidate (candidates are never counted as confirmed).${keystoneLine}${clusterLine}${sensitiveLine}\n\n## Confirmed issues (title + severity)\n${confirmed.length ? confirmed.map((f) => `- **${redactSecrets(f.title)}** (${f.severity}) — ${redactSecrets(f.affectedAsset)}`).join("\n") : "- none"}\n\n## Attack chains\n${chainsSection}\n`;
     }
     case "remediation": {
       const keystoneRank = new Map(graph.keystones.map((k) => [k.findingId, k.score]));

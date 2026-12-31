@@ -31,6 +31,12 @@ hypothesis generation, and whenever new verified application facts arrive.
    --file patch.json`); never rewrite history silently — journal changes.
 5. Feed the map into planning: high-value workflows, sensitive data, and
    trust boundaries outrank generic surface area for hypothesis priority.
+6. Make the map machine-linkable for finding correlation: give important
+   entries a stable `--id`, record the related component (`--component` /
+   `--component-id`), and mark sensitivity (`--sensitivity critical|high|normal`)
+   — `dataCategories` entries are sensitive by default. Findings then join
+   the map via `--component`/`--component-id`, and `tutrex findings chains`
+   prioritizes ★ sensitive chains that touch those components/data.
 
 ## Expected outputs
 

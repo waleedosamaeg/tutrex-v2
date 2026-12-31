@@ -39,6 +39,7 @@ export interface MethodologyInput {
   coverage: { domains?: Array<Record<string, unknown>> };
   findings: Array<Record<string, unknown>>;
   links?: Array<Record<string, unknown>>;
+  appMap?: Record<string, unknown> | null;
 }
 
 const PHASE_SUGGESTIONS: Record<string, { action: string; why: string }> = {
@@ -150,7 +151,7 @@ export function computeNextActions(input: MethodologyInput): NextActions {
   // high-value decisions. Both never override scope/conflict blockers above.
   const graphLinks = (input.links ?? []) as unknown as FindingLink[];
   if (graphLinks.length > 0) {
-    const analysis = analyzeFindingGraph(input.findings as unknown as Finding[], graphLinks);
+    const analysis = analyzeFindingGraph(input.findings as unknown as Finding[], graphLinks, { appMap: input.appMap ?? null });
     const suspectedKeystone = analysis.keystones.find((k) =>
       k.suspected && analysis.chains.some((c) => c.path.includes(k.findingId)));
     if (suspectedKeystone) {

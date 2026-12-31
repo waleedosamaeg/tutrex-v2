@@ -87,6 +87,7 @@ export function cmdFindingsCreate(ctx: CmdCtx): void {
     const finding: Finding = {
       id, title, affectedAsset: asset,
       component: opt(ctx, "component"),
+      componentId: opt(ctx, "component-id"),
       description: opt(ctx, "description") ?? "",
       evidenceRefs: optList(ctx, "evidence"),
       reproductionSteps: optList(ctx, "reproduction", false),
@@ -175,7 +176,7 @@ export function cmdFindingsList(ctx: CmdCtx): void {
 function relatedFor(p: ReturnType<typeof openProject>, id: string) {
   const findings = p.store.listFindings().map(findingFromStore);
   const linkList = p.store.listLinks().map(linkFromStore);
-  const analysis = analyzeFindingGraph(findings, linkList);
+  const analysis = analyzeFindingGraph(findings, linkList, { appMap: p.store.getDoc<Record<string, unknown>>("applicationMap") ?? null });
   return {
     finding: findings.find((x) => x.id === id) ?? null,
     inbound: linkList.filter((l) => l.toFindingId === id),
@@ -234,6 +235,8 @@ export function cmdFindingsUpdate(ctx: CmdCtx): void {
       updated.kind = opt(ctx, "kind");
     }
     if (opt(ctx, "hypothesis")) updated.hypothesisId = opt(ctx, "hypothesis");
+    if (opt(ctx, "component")) updated.component = opt(ctx, "component");
+    if (opt(ctx, "component-id")) updated.componentId = opt(ctx, "component-id");
     const newTags = optList(ctx, "tag");
     if (newTags.length) updated.tags = [...new Set([...(updated.tags ?? []), ...newTags.map((t) => t.toLowerCase())])];
     const newPre = normalizeCapabilities([...optList(ctx, "precondition"), ...optList(ctx, "preconditions")]);
@@ -403,7 +406,7 @@ export function cmdFindingsChains(ctx: CmdCtx): void {
   withProject((p) => {
     const findings = p.store.listFindings().map(findingFromStore);
     const links = p.store.listLinks().map(linkFromStore);
-    const analysis = analyzeFindingGraph(findings, links, { fromState });
+    const analysis = analyzeFindingGraph(findings, links, { fromState, appMap: p.store.getDoc<Record<string, unknown>>("applicationMap") ?? null });
     if (ctx.json) { print(ctx, "", { fromState, ...analysis }); return; }
     const byId = new Map(findings.map((f) => [f.id, f]));
     const title = (fid: string) => byId.get(fid)?.title ?? fid;
@@ -411,9 +414,10 @@ export function cmdFindingsChains(ctx: CmdCtx): void {
     if (statusFilter) chains = chains.filter((c) => c.status === statusFilter);
     if (!chains.length) console.log("No attack chains derived (need at least two findings joined by an 'enables' link).");
     for (const c of chains) {
-      console.log(`- [${c.status}] ${c.path.map((id) => `${id} "${title(id)}"`).join(" -> ")}`);
+      console.log(`- [${c.status}]${c.sensitive ? " ★sensitive" : ""} ${c.path.map((id) => `${id} "${title(id)}"`).join(" -> ")}`);
       console.log(`    combined-severity candidate: ${c.combinedSeverityCandidate} · confidence ${c.confidence} · ${c.reachable ? "reachable" : "NOT reachable"} from ${fromState} state${c.status === "candidate" ? " · candidate only — not a confirmed chain" : ""}`);
     }
+    if (analysis.sensitiveChains) console.log(`\n★ ${analysis.sensitiveChains} chain(s) touch sensitive AppMap components/data — prioritized first above.`);
     if (analysis.keystones.length) {
       console.log("\nKeystones (fixing these breaks the most chains):");
       for (const k of analysis.keystones.slice(0, 5)) console.log(`- ${k.findingId} score ${k.score} across ${k.chains} chain(s)${k.suspected ? " (still suspected — validating it unlocks the chain)" : ""}`);
@@ -533,11 +537,11 @@ export function cmdFindingsContext(ctx: CmdCtx): void {
     const norm = (s: string) => s.toLowerCase().trim();
     const matches = findings.filter((f) =>
       (!assetFilter || norm(f.affectedAsset) === norm(assetFilter) || norm(f.affectedAsset).includes(norm(assetFilter)))
-      && (!component || norm(f.component ?? "").includes(norm(component))));
+      && (!component || norm(f.component ?? "").includes(norm(component)) || norm(f.componentId ?? "") === norm(component)));
     const ids = new Set(matches.map((f) => f.id));
     const links = p.store.listLinks().map(linkFromStore)
       .filter((l) => ids.has(l.fromFindingId) || ids.has(l.toFindingId));
-    const analysis = analyzeFindingGraph(findings, p.store.listLinks().map(linkFromStore));
+    const analysis = analyzeFindingGraph(findings, p.store.listLinks().map(linkFromStore), { appMap: p.store.getDoc<Record<string, unknown>>("applicationMap") ?? null });
     const hypotheses = (p.store.getDoc<Array<Record<string, unknown>>>("hypotheses") ?? [])
       .filter((h) => ["proposed", "investigating", "needs-evidence"].includes(String(h.status ?? ""))
         && (!component || norm(String(h.component ?? "")).includes(norm(component)))
@@ -662,14 +666,22 @@ export function cmdAppmapAdd(ctx: CmdCtx): void {
   if (!(APPMAP_SECTIONS as readonly string[]).includes(section)) {
     throw new TutrexError(`section must be one of ${APPMAP_SECTIONS.join(", ")}`, "E_VALIDATION");
   }
+  const sensitivity = opt(ctx, "sensitivity");
+  if (sensitivity && !["critical", "high", "normal"].includes(sensitivity)) {
+    throw new TutrexError("sensitivity must be one of critical|high|normal", "E_VALIDATION");
+  }
   withProject((p) => {
     const existing = p.store.getDoc<Record<string, unknown>>("applicationMap") ?? emptyApplicationMap();
     const list = Array.isArray(existing[section]) ? [...(existing[section] as unknown[])] : [];
     list.push({
+      ...(opt(ctx, "id") ? { id: opt(ctx, "id") } : {}),
       name,
       verified: has(ctx, "verified"),
       evidenceRefs: optList(ctx, "evidence"),
       note: opt(ctx, "note"),
+      ...(opt(ctx, "component") ? { component: opt(ctx, "component") } : {}),
+      ...(opt(ctx, "component-id") ? { componentId: opt(ctx, "component-id") } : {}),
+      ...(sensitivity ? { sensitivity } : {}),
       observedAt: nowIso(),
     });
     p.store.putDoc("applicationMap", mergeApplicationMap(existing, { [section]: list }));
@@ -884,6 +896,7 @@ export function cmdReportGenerate(ctx: CmdCtx): void {
       scope: p.scope,
       findings,
       links,
+      appMap: p.store.getDoc<Record<string, unknown>>("applicationMap") ?? undefined,
       hypotheses: (p.store.getDoc<Array<Record<string, unknown>>>("hypotheses") ?? []),
       coverage: p.store.getDoc<{ domains?: Array<Record<string, unknown>> }>("coverage") ?? undefined,
       tasks: p.store.listTasks().map((t) => ({ taskId: t.task_id, status: t.status, objective: t.objective })),

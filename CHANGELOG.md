@@ -36,6 +36,12 @@ All notable changes to TUTREX are documented here.
   commands; triage/reviewer/planner/report-writer/primary-agent guidance
   updated): decide suggestions with rationale, challenge candidate chains,
   validate keystones first, record dead ends.
+- AppMap linkage (Phase C): map entries accept stable `--id`, `--component`,
+  and `--sensitivity critical|high|normal`; findings accept `--component-id`.
+  Chains touching sensitive components/data are marked ★, sorted and scored
+  first in `findings chains`, `plan next` keystone choice, `resume`/
+  `CURRENT_STATUS`, and reports — crown-jewel paths outrank equal-confidence
+  noise. A same-component-id suggestion rule joins findings on one component.
 
 ### Startup update notice
 

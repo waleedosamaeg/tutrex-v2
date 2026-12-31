@@ -93,6 +93,15 @@ pending: []
   check("suspected nodes keep chain candidate (no laundering)", graph.candidateChains >= 1 && graph.confirmedChains === 0, `confirmed=${graph.confirmedChains} candidate=${graph.candidateChains}`);
   check("keystone surfaces suspected grantor first", graph.keystones[0]?.findingId === "F-chain-a" && graph.keystones[0].suspected === true, graph.keystones[0]?.findingId ?? "none");
   check("idor motif detected", graph.motifs.some((m) => m.name === "idor-enablement"), graph.motifs.map((m) => m.name).join(","));
+  const sensitiveGraph = analyzeFindingGraph(
+    [{ ...chainA, component: "billing" }, chainB],
+    suggestions.map((s, i) => ({
+      id: `LNK-eval-s-${i}`, fromFindingId: s.fromFindingId, toFindingId: s.toFindingId, type: s.type,
+      status: "suggested" as const, confidence: s.confidence, rationale: s.rationale, evidenceRefs: [], createdAt: "", updatedAt: "",
+    })),
+    { appMap: { dataCategories: [{ id: "data-pay", name: "payment cards", component: "billing", sensitivity: "critical" }] } },
+  );
+  check("sensitive AppMap component marks chain sensitive", sensitiveGraph.sensitiveChains >= 1 && sensitiveGraph.chains[0]?.sensitive === true, `sensitive=${sensitiveGraph.sensitiveChains}`);
 
   // Hypothesis prioritization
   const p1 = hypothesisPriority({ confidence: 0.9, risk: { impact: 5, likelihood: 4 }, validationCost: 1 });

@@ -28,6 +28,8 @@ export interface AttackChain {
   combinedSeverityCandidate: string;
   reachable: boolean;
   hops: number;
+  /** True when any node sits on a sensitive AppMap component/data category. */
+  sensitive: boolean;
 }
 
 export interface Keystone {
@@ -64,6 +66,42 @@ export interface GraphAnalysis {
   pendingSuggestions: number;
   confirmedChains: number;
   candidateChains: number;
+  sensitiveChains: number;
+}
+
+function normKey(v: unknown): string {
+  return String(v ?? "").trim().toLowerCase();
+}
+
+/**
+ * Sensitive-component keys derived from the Application Map: entries in
+ * `dataCategories` (unless explicitly sensitivity=normal) and any entry with
+ * sensitivity critical/high contribute their id/name/component references.
+ * Findings match by componentId or component name.
+ */
+export function sensitiveComponentKeys(appMap: Record<string, unknown> | null | undefined): Set<string> {
+  const keys = new Set<string>();
+  if (!appMap) return keys;
+  for (const [section, value] of Object.entries(appMap)) {
+    if (!Array.isArray(value)) continue;
+    for (const entry of value) {
+      if (!entry || typeof entry !== "object") continue;
+      const e = entry as Record<string, unknown>;
+      const sens = normKey(e.sensitivity);
+      const sensitive = sens === "critical" || sens === "high" || (section === "dataCategories" && sens !== "normal");
+      if (!sensitive) continue;
+      for (const field of ["id", "name", "component", "componentId"]) {
+        const k = normKey(e[field]);
+        if (k) keys.add(k);
+      }
+    }
+  }
+  return keys;
+}
+
+function findingIsSensitive(f: Finding, keys: Set<string>): boolean {
+  if (!keys.size) return false;
+  return keys.has(normKey(f.componentId)) || keys.has(normKey(f.component));
 }
 
 const VALIDATED = new Set(["validated", "confirmed"]);
@@ -212,10 +250,11 @@ function findMotifs(findings: Finding[]): MotifMatch[] {
 export function analyzeFindingGraph(
   findings: Finding[],
   links: FindingLink[],
-  opts: { fromState?: string; maxHops?: number } = {},
+  opts: { fromState?: string; maxHops?: number; appMap?: Record<string, unknown> | null } = {},
 ): GraphAnalysis {
   const fromState = opts.fromState === "authenticated" ? "authenticated" : "anonymous";
   const maxHops = Math.max(1, Math.min(opts.maxHops ?? 5, 8));
+  const sensitiveKeys = sensitiveComponentKeys(opts.appMap ?? null);
   const byId = new Map(findings.map((f) => [f.id, f]));
   const liveLinks = links.filter((l) => l.status !== "rejected" && byId.has(l.fromFindingId) && byId.has(l.toFindingId));
   const enables = liveLinks.filter((l) => l.type === "enables");
@@ -257,8 +296,10 @@ export function analyzeFindingGraph(
       combinedSeverityCandidate: ev.combinedSeverityCandidate,
       reachable: isChainReachable(path, byId, fromState),
       hops: path.length - 1,
+      sensitive: path.some((id) => byId.get(id) && findingIsSensitive(byId.get(id) as Finding, sensitiveKeys)),
     };
-  }).sort((a, b) => b.confidence - a.confidence || a.path.join(">").localeCompare(b.path.join(">")));
+    // Sensitive chains sort first (crown-jewel paths outrank equal-confidence noise).
+  }).sort((a, b) => Number(b.sensitive) - Number(a.sensitive) || b.confidence - a.confidence || a.path.join(">").localeCompare(b.path.join(">")));
 
   const outDegree = new Map<string, number>();
   for (const l of enables) outDegree.set(l.fromFindingId, (outDegree.get(l.fromFindingId) ?? 0) + 1);
@@ -266,7 +307,7 @@ export function analyzeFindingGraph(
   for (const c of chains) {
     for (const id of c.path) {
       const cur = keystoneScore.get(id) ?? { score: 0, chains: 0 };
-      cur.score += c.confidence;
+      cur.score += c.confidence + (c.sensitive ? 0.5 : 0);
       cur.chains += 1;
       keystoneScore.set(id, cur);
     }
@@ -320,5 +361,6 @@ export function analyzeFindingGraph(
     pendingSuggestions: links.filter((l) => l.status === "suggested").length,
     confirmedChains: chains.filter((c) => c.status === "confirmed").length,
     candidateChains: chains.filter((c) => c.status === "candidate").length,
+    sensitiveChains: chains.filter((c) => c.sensitive).length,
   };
 }

@@ -122,6 +122,57 @@ test("graph: technical report separates candidate chains from confirmed findings
   assert.match(text, /Confirmed findings \(0\)/);
 });
 
+test("phase C: sensitive AppMap components prioritize chains and the plan-next keystone", (t) => {
+  const project = makeProject(t);
+  grantScope(project);
+  const mapComponent = runIn(project, ["appmap", "add", "--section", "architecture", "--name", "billing", "--id", "comp-billing", "--verified", "--evidence", "ev-map-1"]);
+  assert.equal(mapComponent.status, 0, mapComponent.stdout + mapComponent.stderr);
+  const mapData = runIn(project, ["appmap", "add", "--section", "dataCategories", "--name", "payment cards", "--id", "data-pay", "--component", "billing", "--sensitivity", "critical", "--evidence", "ev-map-2"]);
+  assert.equal(mapData.status, 0, mapData.stdout + mapData.stderr);
+
+  // Sensitive pair on the billing component (same confidences as the decoy pair).
+  assert.equal(runIn(project, [
+    "findings", "create", "--id", "F-701", "--title", "Billing errors disclose payment object identifiers",
+    "--asset", "example.com", "--component", "billing", "--component-id", "comp-billing",
+    "--severity", "low", "--severity-rationale", "info alone", "--confidence", "0.7", "--status", "suspected",
+    "--grants", "object-ids-known",
+  ]).status, 0);
+  assert.equal(runIn(project, [
+    "findings", "create", "--id", "F-702", "--title", "IDOR on payment objects",
+    "--asset", "example.com", "--component-id", "comp-billing",
+    "--severity", "medium", "--severity-rationale", "bola on payments", "--confidence", "0.8", "--status", "suspected",
+    "--precondition", "object-ids-known", "--cwe", "CWE-639",
+  ]).status, 0);
+  const show702 = JSON.parse(runIn(project, ["findings", "show", "F-702", "--json"]).stdout);
+  assert.equal(show702.componentId, "comp-billing");
+
+  // Equally-confident decoy pair on a non-sensitive component.
+  assert.equal(runIn(project, [
+    "findings", "create", "--id", "F-711", "--title", "Blog errors disclose page identifiers",
+    "--asset", "example.com", "--component", "blog",
+    "--severity", "low", "--severity-rationale", "info alone", "--confidence", "0.7", "--status", "suspected",
+    "--grants", "object-ids-known",
+  ]).status, 0);
+  assert.equal(runIn(project, [
+    "findings", "create", "--id", "F-712", "--title", "IDOR on blog drafts",
+    "--asset", "example.com", "--component", "blog",
+    "--severity", "medium", "--severity-rationale", "bola on drafts", "--confidence", "0.8", "--status", "suspected",
+    "--precondition", "object-ids-known", "--cwe", "CWE-639",
+  ]).status, 0);
+
+  const chains = JSON.parse(runIn(project, ["findings", "chains", "--json"]).stdout);
+  // Capabilities are generic, so cross-pair enables links also form (F-701 ->
+  // F-712 is sensitive too); what matters: sensitive chains exist, sort first,
+  // and the billing keystone wins.
+  assert.ok(chains.sensitiveChains >= 1, `expected >=1 sensitive chain, got ${chains.sensitiveChains}`);
+  assert.equal(chains.chains[0].sensitive, true, "sensitive chain sorts first");
+  assert.equal(chains.chains[0].path[0], "F-701");
+  assert.equal(chains.keystones[0].findingId, "F-701", "sensitivity bonus lifts the billing keystone above the decoy");
+
+  const next = JSON.parse(runIn(project, ["plan", "next", "--json"]).stdout);
+  assert.match(next.recommended, /keystone finding F-701/i);
+});
+
 test("graph: snapshot recovery restores finding links after DB loss", (t) => {
   const project = makeProject(t);
   grantScope(project);

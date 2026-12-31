@@ -181,6 +181,7 @@ export function currentNextActions(ctx: ProjectContext): NextActions {
     coverage: (ctx.store.getDoc<{ domains?: Array<Record<string, unknown>> }>("coverage") ?? { domains: [] }),
     findings: ctx.store.listFindings(),
     links: ctx.store.listLinks(),
+    appMap: ctx.store.getDoc<Record<string, unknown>>("applicationMap") ?? null,
   };
   return computeNextActions(snapshotLike as unknown as Parameters<typeof computeNextActions>[0]);
 }

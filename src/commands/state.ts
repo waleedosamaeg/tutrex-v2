@@ -65,7 +65,8 @@ export function cmdResume(ctx: CmdCtx): void {
       findingsSummary: (() => {
         const allFindings = snapshot.findings as unknown as Finding[];
         const allLinks = ((snapshot.findingLinks as unknown[]) ?? []) as unknown as FindingLink[];
-        const graph = analyzeFindingGraph(allFindings, allLinks);
+        const appMap = ((snapshot.documents as Record<string, unknown> | undefined)?.applicationMap as Record<string, unknown> | undefined) ?? null;
+        const graph = analyzeFindingGraph(allFindings, allLinks, { appMap });
         const suspectedKeystone = graph.keystones.find((k) => k.suspected && graph.chains.some((c) => c.path.includes(k.findingId)))
           ?? graph.keystones[0] ?? null;
         return {
@@ -78,9 +79,10 @@ export function cmdResume(ctx: CmdCtx): void {
           pendingSuggestions: graph.pendingSuggestions,
           confirmedChains: graph.confirmedChains,
           candidateChains: graph.candidateChains,
+          sensitiveChains: graph.sensitiveChains,
           topKeystone: suspectedKeystone?.findingId ?? null,
           topChains: graph.chains.slice(0, 3).map((c) => ({
-            path: c.path, status: c.status, confidence: c.confidence,
+            path: c.path, status: c.status, confidence: c.confidence, sensitive: c.sensitive,
             combinedSeverityCandidate: c.combinedSeverityCandidate, reachable: c.reachable,
           })),
           ruledOut: allFindings.filter((f) => ["false-positive", "rejected"].includes(String(f.status))).length,
@@ -117,15 +119,15 @@ export function cmdResume(ctx: CmdCtx): void {
       (() => {
         const s = bundle.findingsSummary as {
           total: number; links: number; pendingSuggestions: number; confirmedChains: number;
-          candidateChains: number; topKeystone: string | null; ruledOut: number;
-          topChains: Array<{ path: string[]; status: string; confidence: number; combinedSeverityCandidate: string; reachable: boolean }>;
+          candidateChains: number; sensitiveChains: number; topKeystone: string | null; ruledOut: number;
+          topChains: Array<{ path: string[]; status: string; confidence: number; sensitive: boolean; combinedSeverityCandidate: string; reachable: boolean }>;
         };
         if (!s.total) return "- no findings recorded yet";
         const lines = [
-          `- ${s.total} finding(s) · ${s.links} link(s) · ${s.pendingSuggestions} suggested link(s) pending · ${s.confirmedChains} confirmed / ${s.candidateChains} candidate chain(s) · ${s.ruledOut} ruled out`,
+          `- ${s.total} finding(s) · ${s.links} link(s) · ${s.pendingSuggestions} suggested link(s) pending · ${s.confirmedChains} confirmed / ${s.candidateChains} candidate chain(s)${s.sensitiveChains ? ` · ★ ${s.sensitiveChains} sensitive` : ""} · ${s.ruledOut} ruled out`,
         ];
         if (s.topKeystone) lines.push(`- keystone to validate first: ${s.topKeystone} (see \`tutrex findings chains\`)`);
-        for (const c of s.topChains) lines.push(`- chain (${c.status}, candidate ${c.combinedSeverityCandidate}, conf ${c.confidence}${c.reachable ? "" : ", unreachable from anonymous"}): ${c.path.join(" -> ")}`);
+        for (const c of s.topChains) lines.push(`- chain (${c.status}${c.sensitive ? ", ★sensitive" : ""}, candidate ${c.combinedSeverityCandidate}, conf ${c.confidence}${c.reachable ? "" : ", unreachable from anonymous"}): ${c.path.join(" -> ")}`);
         return lines.join("\n");
       })(),
       "",

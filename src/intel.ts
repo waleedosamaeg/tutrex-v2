@@ -156,6 +156,8 @@ export interface Finding {
   title: string;
   affectedAsset: string;
   component?: string;
+  /** Stable Application Map entry id for component, when the map assigns ids. */
+  componentId?: string;
   description: string;
   evidenceRefs: string[];
   reproductionSteps: string[];
@@ -482,12 +484,21 @@ export function suggestLinksFor(candidate: Finding, existing: Finding[], existin
     }
     const otherTags = new Set((other.tags ?? []).map((t) => t.toLowerCase().trim()).filter(Boolean));
     const sharedTags = [...candTags].filter((t) => otherTags.has(t));
-    if (sharedTags.length && candidate.component && other.component
-      && normText(candidate.component) === normText(other.component)) {
+    const sameComponentStr = Boolean(candidate.component && other.component
+      && normText(candidate.component) === normText(other.component));
+    const sameComponentId = Boolean(candidate.componentId && other.componentId
+      && normText(candidate.componentId) === normText(other.componentId));
+    if (sharedTags.length && (sameComponentStr || sameComponentId)) {
       push({
         fromFindingId: candidate.id, toFindingId: other.id, type: "related-to", confidence: 0.5,
-        rationale: `shared tag(s) ${sharedTags.join(", ")} on component ${candidate.component}`,
+        rationale: `shared tag(s) ${sharedTags.join(", ")} on component ${candidate.component ?? candidate.componentId}`,
         suggestedByRule: "shared-tag-component",
+      });
+    } else if (sameComponentId) {
+      push({
+        fromFindingId: candidate.id, toFindingId: other.id, type: "related-to", confidence: 0.5,
+        rationale: `both recorded against Application Map component ${candidate.componentId}`,
+        suggestedByRule: "same-component-id",
       });
     }
     if (candidate.endpoint && other.endpoint && normText(candidate.endpoint) === normText(other.endpoint)) {
