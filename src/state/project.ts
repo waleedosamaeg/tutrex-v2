@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { TutrexError, nowIso } from "../errors.js";
-import { atomicWriteFile, sha256, sha256File } from "../atomic.js";
+import { atomicWriteFile, renameWithRetry, sha256, sha256File, sleepSync } from "../atomic.js";
 import { tutrexDir, findTutrexProject } from "../paths.js";
 import { Store, serializeTask, serializeSession } from "./store.js";
 import { parseScope, checkScope, type ScopeConfig } from "../scope.js";
@@ -65,19 +65,37 @@ export function openProject(startDir: string = process.cwd(), opts: { recover?: 
   const dbPathBefore = path.join(tutrexDir(projectDir), "coordination", "coordination.db");
   const dbExisted = fs.existsSync(dbPathBefore);
   const snapshotPath = path.join(tutrexDir(projectDir), "state", "project-state.json");
-  try {
-    store = new Store(projectDir).open();
-    const integrity = store.integrityCheck();
-    if (integrity !== "ok") throw new TutrexError(`coordination database integrity check failed: ${integrity}`, "E_CORRUPT");
+  // Transient open failures under parallel multi-session load (SQLITE_BUSY on
+  // migration/integrity while sibling processes write) are NOT corruption:
+  // retry a few times before falling back to snapshot recovery, which renames
+  // the DB file other live processes may still hold open.
+  let opened: Store | null = null;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 4 && !opened; attempt++) {
+    let candidate: Store | null = null;
+    try {
+      candidate = new Store(projectDir).open();
+      const integrity = candidate.integrityCheck();
+      if (integrity !== "ok") throw new TutrexError(`coordination database integrity check failed: ${integrity}`, "E_CORRUPT");
+      opened = candidate;
+    } catch (e) {
+      lastError = e;
+      try { candidate?.close(); } catch { /* already closed */ }
+      if (attempt < 3) sleepSync(250 * (attempt + 1));
+    }
+  }
+  if (opened) {
+    store = opened;
     if (!dbExisted && fs.existsSync(snapshotPath)) {
       // A brand-new empty DB opens cleanly, which would silently discard the
       // snapshot's history. Rebuild from the snapshot instead.
       store.close();
       store = recoverStore(projectDir, new Error("coordination database missing; rebuilt from snapshot"));
     }
-  } catch (e) {
-    if (opts.recover === false) throw e;
-    store = recoverStore(projectDir, e);
+  } else if (opts.recover === false) {
+    throw lastError;
+  } else {
+    store = recoverStore(projectDir, lastError);
   }
   const ctx: ProjectContext = {
     projectDir,
@@ -102,9 +120,11 @@ export function recoverStore(projectDir: string, cause?: unknown): Store {
   const snapshotPath = path.join(dir, "state", "project-state.json");
   if (fs.existsSync(dbPath)) {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    fs.renameSync(dbPath, `${dbPath}.corrupt-${stamp}`);
+    // Sibling sessions may still hold the file open (Windows EBUSY/EPERM):
+    // retry briefly instead of crashing the recovery itself.
+    renameWithRetry(dbPath, `${dbPath}.corrupt-${stamp}`);
     for (const suffix of ["-wal", "-shm"]) {
-      if (fs.existsSync(dbPath + suffix)) fs.renameSync(dbPath + suffix, `${dbPath}${suffix}.corrupt-${stamp}`);
+      if (fs.existsSync(dbPath + suffix)) renameWithRetry(dbPath + suffix, `${dbPath}${suffix}.corrupt-${stamp}`);
     }
   }
   const store = new Store(projectDir).open();

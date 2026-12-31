@@ -10,7 +10,7 @@ export function sha256File(filePath: string): string {
   return sha256(fs.readFileSync(filePath));
 }
 
-function sleepSync(ms: number): void {
+export function sleepSync(ms: number): void {
   // Synchronous sleep without burning a core: Atomics.wait is available on
   // Node's main thread (unlike browsers); fall back to a short busy-wait.
   try {
@@ -39,7 +39,7 @@ export function renameWithRetry(tmp: string, target: string): void {
       return;
     } catch (e) {
       const code = (e as NodeJS.ErrnoException)?.code;
-      if (attempt >= 12 || !code || !RETRYABLE_RENAME_CODES.has(code)) throw e;
+      if (attempt >= 20 || !code || !RETRYABLE_RENAME_CODES.has(code)) throw e;
       sleepSync(delayMs);
       delayMs = Math.min(delayMs * 2, 250);
     }
