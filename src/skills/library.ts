@@ -4,6 +4,7 @@ import { TutrexError, nowIso, slugify } from "../errors.js";
 import { atomicWriteFile, writeJsonFile, sha256File, backupFile } from "../atomic.js";
 import { globalLibraryRoot } from "../paths.js";
 import { parseFrontmatter } from "./frontmatter.js";
+import { TEMPLATE_VERSION } from "../version.js";
 
 export type SkillStatus = "draft" | "experimental" | "validated" | "stable" | "deprecated" | "disabled";
 export const SKILL_STATUSES: SkillStatus[] = ["draft", "experimental", "validated", "stable", "deprecated", "disabled"];
@@ -257,7 +258,7 @@ export function seedGlobalLibrary(templatesSkillsDir: string, root: string = glo
     const text = fs.readFileSync(path.join(srcDir, "SKILL.md"), "utf8");
     const { data } = parseFrontmatter(text);
     const libDir = librarySkillDir(entry.name, root);
-    const versionDir = path.join(libDir, "versions", "1.0.0");
+    const versionDir = path.join(libDir, "versions", TEMPLATE_VERSION);
     copyDir(srcDir, versionDir);
     copyDir(srcDir, path.join(libDir, "current"));
     reg.skills.push({
@@ -268,8 +269,8 @@ export function seedGlobalLibrary(templatesSkillsDir: string, root: string = glo
       owner: "tutrex",
       origin: "tutrex-template",
       sourceUrlOrPath: `templates/workspace/.opencode/skills/${entry.name}`,
-      currentVersion: "1.0.0",
-      versions: [{ version: "1.0.0", changelog: "Initial TUTREX v1 skill", updatedAt: nowIso() }],
+      currentVersion: TEMPLATE_VERSION,
+      versions: [{ version: TEMPLATE_VERSION, changelog: `Initial TUTREX template skill (template v${TEMPLATE_VERSION})`, updatedAt: nowIso() }],
       compatibility: "opencode-v2",
       dependencies: [],
       validationStatus: "validated-by-template-tests",

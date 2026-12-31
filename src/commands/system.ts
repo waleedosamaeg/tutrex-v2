@@ -10,7 +10,7 @@ import { runEval } from "../eval.js";
 import {
   installFromStaged, rollbackInstall, uninstallInstall, extractArchive,
   findStagedRoot, verifyArchiveChecksum, readInstallationRecord, checkLatestRelease,
-  planUserPathChange,
+  planUserPathChange, planSelfUpdate, downloadReleaseFile, repositorySlugFromPackageJson,
 } from "../install.js";
 import { sha256File } from "../atomic.js";
 
@@ -62,6 +62,109 @@ export function cmdOpenCodeGuide(ctx: CmdCtx): void {
   ].join("\n"));
 }
 
+function defaultUpdateRepo(ctx: CmdCtx): string {
+  const repo = opt(ctx, "repo") ?? process.env.TUTREX_REPO ?? repositorySlugFromPackageJson() ?? "";
+  if (!repo) throw new TutrexError("no updates repository known: pass --repo <owner/repo> (or set TUTREX_REPO). TUTREX does not guess your fork/forge.", "E_USAGE", EXIT.USAGE);
+  return repo;
+}
+
+function removeTreeBestEffort(dir: string): void {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); return; } catch {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+    }
+  }
+}
+
+/**
+ * Self-update to the latest GitHub release for this platform:
+ * check → details → approval → download archive + SHA256SUMS →
+ * SHA-256 verify → extract → staged install (bundled-runtime smoke
+ * test inside installFromStaged; previous version preserved).
+ * Nothing is installed from an unverified archive.
+ */
+export async function cmdSelfUpdate(ctx: CmdCtx): Promise<void> {
+  const repo = defaultUpdateRepo(ctx);
+  const platform = detectPlatform({ checkOpenCode: false });
+  const target = platform.releaseTarget;
+  const current = tutrexVersion();
+  const latest = await checkLatestRelease(repo);
+  const tag = String(latest.tag_name ?? "(unknown)");
+  const assets = (latest.assets as Array<Record<string, unknown>>) ?? [];
+  const plan = planSelfUpdate({ currentVersion: current, latestTag: tag, assets: assets as never, target });
+  const checkOnly = has(ctx, "check") || has(ctx, "check-only") || (ctx.args[0] === "check");
+  const notes = String(latest.body ?? "").trim();
+  const data = {
+    repo,
+    target,
+    current,
+    latestTag: tag,
+    latestVersion: plan.latestVersion,
+    upToDate: plan.upToDate,
+    releaseName: String(latest.name ?? tag),
+    asset: plan.archive ? { name: plan.archive.name, size: plan.archive.size ?? null } : null,
+    checksumsAsset: plan.checksums?.name ?? null,
+    assets: assets.map((a) => String(a.name)),
+    installRoot: installRoot(),
+    installed: false as boolean,
+  };
+  const printDetails = () => {
+    console.log(`TUTREX self-update check (repo ${repo}, target ${target}):`);
+    console.log(`- Current version: ${current}`);
+    console.log(`- Latest release: ${tag}${latest.name ? ` (${String(latest.name)})` : ""}`);
+    console.log(plan.upToDate
+      ? `- Status: up to date — nothing to download.`
+      : `- Status: update available — asset: ${plan.archive?.name} (${plan.archive?.size ? `${(plan.archive.size / 1024 / 1024).toFixed(1)} MB` : "size unknown"}) + SHA256SUMS`);
+    if (notes) console.log(`\nRelease notes:\n${notes.slice(0, 2000)}`);
+  };
+  if (plan.upToDate) {
+    if (ctx.json) print(ctx, "", data);
+    else { printDetails(); console.log(`\nYou are already on the latest version. Install root: ${installRoot()}`); }
+    return;
+  }
+  if (checkOnly) {
+    if (ctx.json) print(ctx, "", data);
+    else { printDetails(); console.log(`\nCheck only — nothing downloaded or installed. To update: tutrex --update (add --approve to skip the confirmation prompt).`); }
+    return;
+  }
+  const archive = plan.archive as NonNullable<typeof plan.archive>;
+  const checksums = plan.checksums as NonNullable<typeof plan.checksums>;
+  if (!ctx.json) {
+    printDetails();
+    console.log(`\nInstall root: ${installRoot()} (previous version preserved; roll back any time with \`tutrex update --rollback\`).`);
+  }
+  const approved = await confirmAction(ctx, `Download ${archive.name} + SHA256SUMS, verify SHA-256, and update TUTREX ${current} -> ${plan.latestVersion}?`);
+  if (!approved) throw new TutrexError("self-update declined; current installation untouched", "E_APPROVAL_REQUIRED", EXIT.APPROVAL_REQUIRED);
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tutrex-self-update-"));
+  try {
+    const archivePath = path.join(tmp, archive.name);
+    const sumsPath = path.join(tmp, "SHA256SUMS");
+    await downloadReleaseFile(String(archive.browser_download_url), archivePath);
+    await downloadReleaseFile(String(checksums.browser_download_url), sumsPath);
+    try {
+      verifyArchiveChecksum(archivePath, sumsPath);
+    } catch (e) {
+      throw new TutrexError(`${(e as Error).message} Refusing to install an unverified download; current installation untouched.`, "E_CHECKSUM");
+    }
+    extractArchive(archivePath, tmp);
+    const staged = findStagedRoot(tmp);
+    const rec = installFromStaged(staged, { channel: "self-update" });
+    data.installed = true;
+    if (ctx.json) {
+      print(ctx, "", { ...data, installedVersion: rec.currentVersion, previousVersion: rec.previousVersion, runtimeVersion: rec.runtimeVersion });
+    } else {
+      console.log(`\nTUTREX updated: ${current} -> ${rec.currentVersion} (bundled runtime ${rec.runtimeVersion}).`);
+      console.log(`- Install root: ${rec.installRoot}`);
+      console.log(`- Previous version preserved: ${rec.previousVersion ?? "(none)"} — roll back with: tutrex update --rollback`);
+      console.log(`- PATH was not modified; the launcher is ${path.join(rec.installRoot, "bin")}.`);
+      console.log(`- Existing projects: re-run \`tutrex init <project>\` inside each project to receive the new templates/skills.`);
+      console.log(`- Verify anytime with: tutrex doctor`);
+    }
+  } finally {
+    removeTreeBestEffort(tmp);
+  }
+}
+
 export async function cmdUpdate(ctx: CmdCtx): Promise<void> {
   const sub = ctx.args[0];
   if (sub === "rollback" || has(ctx, "rollback")) {
@@ -69,15 +172,12 @@ export async function cmdUpdate(ctx: CmdCtx): Promise<void> {
     console.log(`Rolled back to TUTREX ${rec.currentVersion} (previous ${rec.previousVersion}). Projects and global Skills are unaffected.`);
     return;
   }
-  if (sub === "check" || has(ctx, "check")) {
-    const repo = opt(ctx, "repo") ?? process.env.TUTREX_REPO ?? "";
-    if (!repo) throw new TutrexError("update check requires --repo <owner/repo> (or TUTREX_REPO). TUTREX does not guess your fork/forge.", "E_USAGE", EXIT.USAGE);
-    const latest = await checkLatestRelease(repo);
-    const tag = String(latest.tag_name ?? "(unknown)");
-    const current = tutrexVersion();
-    const data = { current, latestTag: tag, upToDate: tag.replace(/^v/, "") === current, assets: ((latest.assets as Array<Record<string, unknown>>) ?? []).map((a) => String(a.name)) };
-    if (ctx.json) print(ctx, "", data);
-    else console.log(`Current: ${current}\nLatest release: ${tag}\n${data.upToDate ? "You are up to date." : "An update appears available. Run `tutrex update apply --from-file <asset> --approve` after verifying its checksum."}`);
+  if (sub === "check" || has(ctx, "check") || has(ctx, "check-only")) {
+    await cmdSelfUpdate(ctx);
+    return;
+  }
+  if (!sub || sub === "latest" || sub === "self") {
+    await cmdSelfUpdate(ctx);
     return;
   }
   if (sub === "apply" || has(ctx, "apply") || opt(ctx, "from-file")) {
@@ -107,7 +207,7 @@ export async function cmdUpdate(ctx: CmdCtx): Promise<void> {
     }
     return;
   }
-  throw new TutrexError("usage: tutrex update (check --repo owner/repo | apply --from-file <archive> [--approve] | --rollback)", "E_USAGE", EXIT.USAGE);
+  throw new TutrexError("usage: tutrex --update | tutrex update [--check] [--approve] [--repo owner/repo] | tutrex update apply --from-file <archive> [--approve] | tutrex update --rollback", "E_USAGE", EXIT.USAGE);
 }
 
 export function cmdInstallInfo(ctx: CmdCtx): void {

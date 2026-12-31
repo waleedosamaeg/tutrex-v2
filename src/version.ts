@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { packageRoot } from "./paths.js";
 
 export const SCHEMA_VERSION = 1;
-export const TEMPLATE_VERSION = "1.0.0";
+export const TEMPLATE_VERSION = "1.1.0";
 export const OPENCODE_DOCS_URL = "https://opencode.ai/docs/";
 
 interface RuntimePin {
@@ -36,7 +36,7 @@ export function tutrexVersion(): string {
     const parsed = JSON.parse(fs.readFileSync(p, "utf8")) as { version?: string };
     if (typeof parsed.version === "string" && parsed.version.length > 0) return parsed.version;
   } catch { /* fall through */ }
-  return "1.0.0";
+  return "1.1.0";
 }
 
 /** Compare dotted versions; returns -1/0/1. */

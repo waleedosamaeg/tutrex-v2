@@ -47,7 +47,7 @@ export function cmdSkillsList(ctx: CmdCtx): void {
   const globalOnly = has(ctx, "global");
   const projectDir = findTutrexProject(process.cwd());
   if (globalOnly || !projectDir) {
-    seedGlobalLibrary(templatesDir());
+    seedGlobalLibrary(path.join(templatesDir(), ".opencode", "skills"));
     const reg = readLibraryRegistry();
     if (ctx.json) { print(ctx, "", reg.skills); return; }
     if (!reg.skills.length) console.log("Shared TUTREX Skills library is empty. Run `tutrex skills create <id>` or `tutrex init` to seed it.");

@@ -3,9 +3,9 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { TutrexError, nowIso } from "./errors.js";
 import { atomicWriteFile, sha256File, writeJsonFile } from "./atomic.js";
-import { installRoot, homeDir } from "./paths.js";
+import { installRoot, homeDir, packageRoot } from "./paths.js";
 import { runCaptureSync } from "./run.js";
-import { tutrexVersion } from "./version.js";
+import { tutrexVersion, compareVersions } from "./version.js";
 
 export interface InstallationRecord {
   productVersion: string;
@@ -296,9 +296,102 @@ export function planUserPathChange(opts: { binDir: string; platform?: string; en
   return { modified: false, description, plan };
 }
 
-export async function checkLatestRelease(repo: string): Promise<Record<string, unknown>> {
-  const url = `https://api.github.com/repos/${repo}/releases/latest`;
+export async function checkLatestRelease(repo: string, apiBase?: string): Promise<Record<string, unknown>> {
+  const base = (apiBase ?? process.env.TUTREX_GITHUB_API_BASE ?? "https://api.github.com").replace(/\/+$/, "");
+  const url = `${base}/repos/${repo}/releases/latest`;
   const res = await fetch(url, { headers: { "User-Agent": "tutrex", Accept: "application/vnd.github+json" } });
   if (!res.ok) throw new TutrexError(`update check failed: HTTP ${res.status} from ${url}`, "E_NETWORK");
   return (await res.json()) as Record<string, unknown>;
+}
+
+export interface ReleaseAsset {
+  name: string;
+  size?: number;
+  browser_download_url?: string;
+  [key: string]: unknown;
+}
+
+export interface SelfUpdatePlan {
+  currentVersion: string;
+  latestVersion: string;
+  latestTag: string;
+  upToDate: boolean;
+  target: string;
+  archive?: ReleaseAsset;
+  checksums?: ReleaseAsset;
+  assetNames: string[];
+}
+
+/** Default updates repository from package.json "repository" (owner/repo), or null. */
+export function repositorySlugFromPackageJson(): string | null {
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot(import.meta.url), "package.json"), "utf8")) as {
+      repository?: string | { url?: string };
+    };
+    const raw = typeof pkg.repository === "string" ? pkg.repository : pkg.repository?.url;
+    if (!raw) return null;
+    const cleaned = raw
+      .replace(/^git\+/, "")
+      .replace(/^git:\/\//, "https://")
+      .replace(/^ssh:\/\//, "https://")
+      .replace(/\.git$/, "")
+      .replace(/\/$/, "");
+    const m = cleaned.match(/github\.com[/:]([^/]+)\/([^/]+)$/);
+    return m ? `${m[1]}/${m[2]}` : /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(cleaned) ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Pick the release archive + SHA256SUMS for a platform target
+ * (e.g. windows-x64) from a GitHub "latest release" payload.
+ * Throws (listing what exists) when an update is available but no
+ * verifiable asset set is present — self-update never downloads
+ * an unverified archive.
+ */
+export function planSelfUpdate(input: {
+  currentVersion: string;
+  latestTag: string;
+  assets: ReleaseAsset[];
+  target: string;
+}): SelfUpdatePlan {
+  const latestTag = input.latestTag;
+  const latestVersion = latestTag.replace(/^v/, "");
+  const upToDate = compareVersions(latestVersion, input.currentVersion) <= 0;
+  const assetNames = input.assets.map((a) => a.name);
+  const plan: SelfUpdatePlan = {
+    currentVersion: input.currentVersion,
+    latestVersion,
+    latestTag,
+    upToDate,
+    target: input.target,
+    assetNames,
+  };
+  if (upToDate) return plan;
+  const exact = `tutrex-${latestVersion}-${input.target}.`;
+  plan.archive =
+    input.assets.find((a) => a.name.startsWith(exact) && /\.(zip|tar\.gz|tar\.xz|tgz)$/.test(a.name)) ??
+    input.assets.find((a) => a.name.includes(`-${input.target}.`) && /\.(zip|tar\.gz|tar\.xz|tgz)$/.test(a.name));
+  plan.checksums = input.assets.find((a) => a.name === "SHA256SUMS" || a.name.startsWith("SHA256SUMS"));
+  if (!plan.archive || !plan.checksums) {
+    throw new TutrexError(
+      `latest release ${latestTag} has no verifiable asset for target "${input.target}" (needs the tutrex-${latestVersion}-${input.target} archive${plan.archive ? "" : " — missing"} and a SHA256SUMS asset${plan.checksums ? "" : " — missing"}). Available assets: ${assetNames.join(", ") || "(none)"}. Refusing to self-update from an unverified source.`,
+      "E_VALIDATION",
+    );
+  }
+  if (!plan.archive.browser_download_url || !plan.checksums.browser_download_url) {
+    throw new TutrexError(`release assets for ${latestTag} have no download URLs; refusing to self-update`, "E_NETWORK");
+  }
+  return plan;
+}
+
+/** Download one release asset to a local file. Caller verifies SHA-256 afterwards. */
+export async function downloadReleaseFile(url: string, dest: string): Promise<{ dest: string; bytes: number }> {
+  const res = await fetch(url, { headers: { "User-Agent": "tutrex" }, redirect: "follow" });
+  if (!res.ok) throw new TutrexError(`download failed: HTTP ${res.status} from ${url}`, "E_NETWORK");
+  const buf = Buffer.from(await res.arrayBuffer());
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  fs.writeFileSync(dest, buf);
+  return { dest, bytes: buf.byteLength };
 }

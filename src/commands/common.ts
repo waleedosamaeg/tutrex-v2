@@ -11,7 +11,7 @@ export interface CmdCtx {
 const BOOLEAN_FLAGS = new Set([
   "help", "version", "json", "yes", "approve", "force", "learning", "no-learning",
   "verified", "clear", "on", "off", "skip-gate", "allow-unverified", "sudo",
-  "allow-sudo", "global", "project", "stable", "install", "no-record", "verbose",
+  "allow-sudo", "global", "project", "stable", "install", "no-record", "verbose", "check-only", "update",
   "check", "rollback", "apply", "execution", "from-library",
 ]);
 

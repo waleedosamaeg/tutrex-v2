@@ -10,6 +10,7 @@ import { Store } from "../state/store.js";
 import { openProject, exportProjectState } from "../state/project.js";
 import { seedCoverage, emptyApplicationMap } from "../intel.js";
 import { seedKnowledge } from "../knowledge.js";
+import { defaultOutputPreferences, defaultKnowledgeDoc, defaultGlossaryDoc } from "../output.js";
 import { defaultLearningDoc } from "../learning.js";
 import { seedGlobalLibrary, readProjectSkills, writeProjectSkills } from "../skills/library.js";
 
@@ -218,10 +219,18 @@ export async function runInit(ctx: CmdCtx): Promise<void> {
           store.putDoc("coverage", seedCoverage());
           store.putDoc("knowledge", seedKnowledge());
           store.putDoc("learning", { ...defaultLearningDoc(), project: { enabled: learning, updatedAt: nowIso() } });
+          store.putDoc("output", defaultOutputPreferences());
+          store.putDoc("outputKnowledge", defaultKnowledgeDoc());
+          store.putDoc("outputGlossary", defaultGlossaryDoc());
           store.putDoc("tools", { statuses: {}, updatedAt: nowIso() });
           store.recordEventTx("CheckpointCreated", { note: "workspace initialized", projectId: reuseProjectId, learningModeDefault: learning });
         });
       }
+      // Existing projects upgraded by re-init gain Output Intelligence
+      // defaults without touching any existing preference/record data.
+      if (!store.getDoc("output")) store.putDoc("output", defaultOutputPreferences());
+      if (!store.getDoc("outputKnowledge")) store.putDoc("outputKnowledge", defaultKnowledgeDoc());
+      if (!store.getDoc("outputGlossary")) store.putDoc("outputGlossary", defaultGlossaryDoc());
     } finally {
       store.close();
     }

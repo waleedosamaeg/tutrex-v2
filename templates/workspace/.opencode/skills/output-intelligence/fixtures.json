@@ -1,0 +1,6 @@
+{
+  "expectContains": ["VERIFIED", "Progressive Disclosure", "output validate", "rtl", "Knowledge checkpoint"],
+  "expectNotContains": ["curl"],
+  "maxBytes": 16000,
+  "requiredName": "Output Intelligence Engine"
+}

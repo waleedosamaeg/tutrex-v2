@@ -27,13 +27,14 @@ import {
   cmdSkillsList, cmdSkillsSearch, cmdSkillsCreate, cmdSkillsImport, cmdSkillsAdd,
   cmdSkillsValidate, cmdSkillsTest, cmdSkillsDiff, cmdSkillsUpdate, cmdSkillsRollback,
 } from "./commands/skills.js";
-import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
+import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdSelfUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
+import { cmdOutput } from "./commands/output.js";
 
 const ROOT_HELP = `TUTREX ${tutrexVersion()} — AI-Powered Pentesting & Learning Workspace
 
 Usage:
   tutrex <command> [options]
-  tutrex --version | --help
+  tutrex --version | --help | --update [--check] [--approve] [--repo owner/repo] [--json]
 
 Quick start:
   tutrex init my-pentest-project [--learning]
@@ -126,8 +127,17 @@ Application intelligence, findings, learning, reporting:
   learning progress list [--json] | learning progress record --topic <t> --level explained|observed|practiced|independent [--evidence <ref>]
   report generate --type technical|executive|remediation|retest|progress [--out <path>]
 
+Output Intelligence Engine (bundled output-intelligence skill + deterministic core):
+  output config [--json] | output config set [--preset balanced|concise|deep-dive|learn|executive|raw] [--language ar-en-terms|ar|en|mixed] [--learning-level beginner|intermediate|advanced|expert] [--learning-mode explain|teach-me|quiz-me|challenge-me|compare|deep-dive|review] [--detail concise|adaptive|deep-dive|raw] [--audience developer|security-engineer|beginner|manager|auditor|general] [--persistence on|off] [--evidence on|off] [--rtl on|off] [--tables when-useful|always|never] [--diagrams when-useful|always|never] [--reset]
+  output templates [--category general|recon|vulnerability|development|research|troubleshooting] [--json]
+  output validate --file <report.md|-> [--json]   Deterministic quality/Bidi/secret gates; exit 1 on critical failure.
+  output learn [--mode explain|teach-me|quiz-me|challenge-me|compare|deep-dive|review] [--task <id>] [--no-record] [--json]
+  output knowledge list|review [--json] | output knowledge add --topic <t> [--category c] [--status read|explained|practiced|tested|demonstrated] [--evidence <ref>] [--note <n>] [--related <a,b>] [--source <ref>] [--level <level>] | output knowledge delete <topic>
+  output glossary list [--json] | output glossary show <term> | output glossary add --term <term> --definition <d> [--arabic <equiv>] [--technical <d>] [--example <e>] [--related <a,b>] [--misunderstanding <m>] [--source <ref>] | output glossary delete <term>
+
 Product installation & updates (per-user; never touches PATH without --approve):
-  update check --repo <owner/repo> [--json]
+  --update [--check] [--approve] [--repo <owner/repo>] [--json]   Self-update to the latest GitHub release for this platform (details shown; SHA-256 verified; previous version kept for rollback). Bare \`tutrex update\` does the same; --check only reports.
+  update check [--repo <owner/repo>] [--json]   Report current vs latest release (repo defaults: --repo > TUTREX_REPO > package.json repository).
   update apply --from-file <archive> [--checksums <SHA256SUMS>] [--approve]
   update --rollback
   install info [--json]
@@ -167,6 +177,7 @@ const COMMANDS: Record<string, string> = {
   knowledge: "knowledge",
   learning: "learning",
   report: "report",
+  output: "output",
   update: "update",
   install: "install",
   uninstall: "uninstall",
@@ -181,6 +192,10 @@ async function main(argv: string[]): Promise<number> {
   if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h" || argv[0] === "help") {
     if (argv.length === 0) console.log(ROOT_HELP);
     else console.log(ROOT_HELP);
+    return EXIT.OK;
+  }
+  if (argv[0] === "--update" || argv[0] === "-u") {
+    await cmdSelfUpdate(parseArgv(argv.slice(1)));
     return EXIT.OK;
   }
   if (argv[0] === "--version" || argv[0] === "-v") {
@@ -343,6 +358,11 @@ async function main(argv: string[]): Promise<number> {
     case "report":
       if (sub === "generate" || sub === "") cmdReportGenerate(tail);
       else throw new TutrexError(`unknown report subcommand "${sub}" (generate)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "output":
+      // cmdOutput expects the subcommand as args[0] (config|templates|...),
+      // unlike other groups where cli.ts already consumed it into `sub`.
+      cmdOutput(ctx);
       break;
     default:
       throw new TutrexError(`unhandled command "${commandKey}"`, "E_USAGE", EXIT.USAGE);

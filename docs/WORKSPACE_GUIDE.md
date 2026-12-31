@@ -13,7 +13,7 @@ my-pentest-project/
 │   ├── agents/                # tutrex (primary), methodology-planner,
 │   │                          # learning-tutor, quality-reviewer (subagents)
 │   ├── commands/              # 19 slash commands (see below)
-│   ├── skills/                # 13 core skills (+ your own, preserved)
+│   ├── skills/                # 14 core skills (+ your own, preserved)
 │   └── plugins/tutrex.ts      # best-effort session/compaction journaling
 ├── .tutrex/
 │   ├── manifest.json          # ownership + checksums of generated files

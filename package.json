@@ -1,6 +1,10 @@
 {
   "name": "tutrex",
-  "version": "1.0.0",
+  "version": "1.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/waleedosamaeg/tutrex-v2.git"
+  },
   "description": "TUTREX — AI-Powered Pentesting & Learning Workspace manager for OpenCode",
   "type": "module",
   "bin": {

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "note": "Required Module 06 scenarios. Each case: input shown to the presenter, expected presentation property. Rendering in a specific terminal/renderer must still be verified visually; these fixtures pin coverage, not pixel output.",
+  "cases": [
+    { "id": "arabic-only", "description": "Arabic-only text needs no isolation", "practice": "Arabic prose with no Latin tokens" },
+    { "id": "english-only", "description": "English-only text needs no isolation", "practice": "English prose with no Arabic tokens" },
+    { "id": "mixed-arabic-english", "description": "Arabic sentence with short English technical term in backticks", "practice": "استخدم الأداة `Nmap` لتنفيذ عملية الفحص." },
+    { "id": "arabic-with-numbers", "description": "Numbers/versions isolated from Arabic prose", "practice": "الإصدار `1.2.3` يدعم هذا الخيار." },
+    { "id": "arabic-with-ip", "description": "IP address isolated", "practice": "الخادم `192.0.2.10` غير مستجيب." },
+    { "id": "arabic-with-url", "description": "URL isolated on its own/code line", "practice": "راجع الوثائق:\n\n```text\nhttps://example.com/docs\n```" },
+    { "id": "arabic-with-file-path", "description": "File path isolated", "practice": "عدّل الملف:\n\n```text\nsrc/core/skill-manager.ts\n```" },
+    { "id": "arabic-with-command-flags", "description": "Command with flags in its own code block after Arabic intro", "practice": "شغّل الفحص:\n\n```bash\nnmap -sV -p 80,443 192.0.2.10\n```" },
+    { "id": "arabic-with-terminal-output", "description": "Terminal output in fenced block, never inline in Arabic sentences", "practice": "نتيجة الفحص:\n\n```text\n80/tcp open http\n```" },
+    { "id": "arabic-english-table", "description": "Identifier and explanation in separate columns", "practice": "| Term | الشرح |\n| --- | --- |\n| `Nmap` | أداة فحص المنافذ |" },
+    { "id": "nested-mixed-lists", "description": "Nested lists keep mixed-language items short/backticked", "practice": "- الخطوات:\n  - شغّل `tutrex output validate`\n  - راجع النتيجة" },
+    { "id": "long-technical-identifiers", "description": "Long identifiers on their own line, unbroken", "practice": "المعرف الكامل:\n\n```text\ntutrex-output-intelligence-engine-v1\n```" }
+  ]
+}

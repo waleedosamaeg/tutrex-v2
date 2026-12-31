@@ -5,7 +5,7 @@ Skills are OpenCode-native: `.opencode/skills/<skill-id>/SKILL.md` with
 **not** limited to security — formatting, documentation, coding conventions,
 productivity, or any personal workflow are all welcome.
 
-## The 13 core skills
+## The 14 core skills
 
 | Skill | Purpose |
 | --- | --- |
@@ -22,6 +22,7 @@ productivity, or any personal workflow are all welcome.
 | `learning-tutor` | Journal-grounded explanations (Learning Mode only) |
 | `knowledge-tracker` | Honest explained→independent progress levels |
 | `output-formatter` | Consistent, uncertainty-labelled reporting style |
+| `output-intelligence` | Output Intelligence Engine: adaptive report templates, evidence labels, decisions/failures, RTL/LTR presentation, learning modes, glossary/personal knowledge, quality gates (see `docs/OUTPUT_INTELLIGENCE.md`) |
 
 Supporting material lives beside each `SKILL.md` (`references/`,
 `fixtures.json`) and loads progressively — skills stay lean.

@@ -105,7 +105,7 @@ grants permissions and never marks the user proficient for Agent work.
   `recon-assistant`, `web-app-mapper`, `http-traffic-analyzer`,
   `technology-profiler`, `scan-result-triage`, `security-finding-reviewer`,
   `evidence-manager`, `pentest-report-writer`, `learning-tutor`,
-  `knowledge-tracker`, `output-formatter`). Users may add any Skills —
+  `knowledge-tracker`, `output-formatter`, `output-intelligence`). Users may add any Skills —
   including non-security ones — via `.opencode/skills/` or
   `tutrex skills create/import/add`. Never overwrite user Skills silently;
   improvements go through `/improve-skill` (diff → test → approve → version).
@@ -116,6 +116,12 @@ grants permissions and never marks the user proficient for Agent work.
 - Evidence: raw under `.tutrex/evidence/raw/` (git-ignored), sanitized
   summaries linked from findings. Reports via `tutrex report generate …`
   separate confirmed findings from unverified observations, always.
+- Output Intelligence: load the bundled `output-intelligence` skill for
+  substantial reports/explanations. Deterministic support:
+  `tutrex output config|templates|validate|learn|knowledge|glossary`
+  (preferences, report templates, evidence labels, learning modes,
+  opt-in personal knowledge/glossary, quality gates). It never upgrades
+  suspected→confirmed and never invents evidence.
 
 ## Commands available to the user
 

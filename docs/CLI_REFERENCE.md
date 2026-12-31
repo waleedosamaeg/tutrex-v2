@@ -121,11 +121,25 @@ library availability) inside a workspace, library-only outside one.
 | `tutrex learning progress list [--json]` / `record --topic <t> --level explained\|observed\|practiced\|independent [--evidence <ref>] [--note <t>]` | Honest levels; practiced/independent require evidence. |
 | `tutrex report generate --type technical\|executive\|remediation\|retest\|progress [--out <path>] [--json]` | Writes redacted report under `.tutrex/reports/` (or `--out`). |
 
+## Output Intelligence Engine
+
+Bundled `output-intelligence` skill + deterministic core (`docs/OUTPUT_INTELLIGENCE.md`, Arabic guide `docs/OUTPUT_INTELLIGENCE_AR.md`).
+
+| Command | Description |
+| --- | --- |
+| `tutrex output config [--json]` / `output config set [--preset balanced\|concise\|deep-dive\|learn\|executive\|raw] [--language ar-en-terms\|ar\|en\|mixed] [--learning-level beginner\|intermediate\|advanced\|expert] [--learning-mode explain\|teach-me\|quiz-me\|challenge-me\|compare\|deep-dive\|review] [--detail concise\|adaptive\|deep-dive\|raw] [--audience developer\|security-engineer\|beginner\|manager\|auditor\|general] [--evidence on\|off] [--rtl on\|off] [--citations on\|off] [--tables when-useful\|always\|never] [--diagrams when-useful\|always\|never] [--persistence on\|off] [--reset]` | Show/update output preferences (stored in project; persistence of learning history is opt-in/default off; redaction cannot be disabled). |
+| `tutrex output templates [--category general\|recon\|vulnerability\|development\|research\|troubleshooting] [--json]` | Adaptive report templates, evidence labels, decision fields, failure categories, learning modes/levels, audiences, presets. |
+| `tutrex output validate --file <report.md\|-> [--json]` | Deterministic gates only (secrets, VERIFIED-without-evidence, hidden failures, Bidi-in-code); accuracy/depth reported unavailable. Exits 1 on critical failure. |
+| `tutrex output learn [--mode explain\|teach-me\|quiz-me\|challenge-me\|compare\|deep-dive\|review] [--task <id>] [--no-record] [--json]` | Learning skeleton built strictly from recorded task/journal data; records `explained` progress unless `--no-record`/`review`. |
+| `tutrex output knowledge list\|review [--json]` / `add --topic <t> [--category c] [--status read\|explained\|practiced\|tested\|demonstrated] [--evidence <ref>] [--note <n>] [--related <a,b>] [--source <ref>] [--level <level>] [--reviewed-at <date>]` / `delete <topic>` | Opt-in personal knowledge records; practiced+ requires evidence, demonstrated also a note; no downgrades. Refused (exit 5) while persistence is off. |
+| `tutrex output glossary list [--json]` / `show <term>` / `add --term <term> --definition <d> [--arabic <e>] [--technical <d>] [--example <e>] [--related <a,b>] [--misunderstanding <m>] [--source <ref>]` / `delete <term>` | Opt-in smart glossary; original English terms preserved verbatim. |
+
 ## Product installation
 
 | Command | Description |
 | --- | --- |
-| `tutrex update check --repo <owner/repo> [--json]` | Query the latest GitHub release (network only when invoked). |
+| `tutrex --update [--check] [--approve] [--repo <owner/repo>] [--json]` (alias `-u`; bare `tutrex update` is equivalent) | Self-update a per-user installation to the latest GitHub release for this platform: prints current/latest/release-notes details, requires approval unless `--approve`/`--yes`, downloads the platform archive + `SHA256SUMS`, verifies SHA-256, smoke-tests the bundled runtime, installs atomically, and preserves the previous version (`tutrex update --rollback`). `--check`/`--check-only` only reports. Repo defaults: `--repo` > `TUTREX_REPO` > package.json `repository`. Mismatched/unverified downloads are refused untouched. Clients on v1.0.0 (predating `--update`) upgrade once by installing a release archive; self-update works from v1.1.0 onward. |
+| `tutrex update check [--repo <owner/repo>] [--json]` | Query the latest GitHub release (network only when invoked); same repo defaults as `--update`. |
 | `tutrex update apply --from-file <archive> [--checksums <SHA256SUMS>] [--approve]` | Verify SHA-256 (refuses unverified by default), stage, smoke-test, activate; previous kept. |
 | `tutrex update --rollback` | Reactivate the previous version. |
 | `tutrex install info [--json]` | Per-user installation record. |

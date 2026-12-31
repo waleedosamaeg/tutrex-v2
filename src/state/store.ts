@@ -747,7 +747,7 @@ export class Store {
     const tasks = this.listTasks();
     const findings = this.listFindings();
     const documents: Record<string, unknown> = {};
-    for (const kind of ["methodology", "applicationMap", "hypotheses", "coverage", "knowledge", "learning", "tools"]) {
+    for (const kind of ["methodology", "applicationMap", "hypotheses", "coverage", "knowledge", "learning", "tools", "output", "outputKnowledge", "outputGlossary"]) {
       const doc = this.getDoc(kind);
       if (doc !== null) documents[kind] = doc;
     }

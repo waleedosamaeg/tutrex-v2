@@ -51,7 +51,7 @@ manual, AI-assisted via `INSTALL_FOR_AGENT.md`).
 
 - `tutrex init` creates an OpenCode-native project: `opencode.jsonc`
   (V2 schema, no model/provider hardcoded), `.opencode/agents|commands|skills`,
-  13 curated Skills, 19 Commands, a strategic primary Agent plus
+  14 curated Skills (including the Output Intelligence Engine), 20 Commands, a strategic primary Agent plus
   methodology-planner / learning-tutor / quality-reviewer subagents.
 - Persistent memory: SQLite coordination store (sessions, tasks, locks,
   hash-chained event journal), exported `project-state.json` snapshot,
@@ -85,6 +85,8 @@ tutrex skills list|validate|test    # skill ecosystem
 tutrex sessions list|locks|tasks    # multi-session coordination
 tutrex findings validate <id>       # evidence gate
 tutrex report generate --type technical
+tutrex output config|templates|validate|learn  # Output Intelligence Engine
+tutrex --update                      # self-update to the latest release (verified, reversible)
 tutrex update check|apply           # atomic, reversible product updates
 ```
 

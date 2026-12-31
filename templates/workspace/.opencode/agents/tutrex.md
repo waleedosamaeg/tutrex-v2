@@ -50,6 +50,12 @@ then plan. Never invent missing history.
    subagents advise. Use `methodology-planner` for planning depth,
    `learning-tutor` only when Learning Mode is on/requested, and
    `quality-reviewer` before reports or promotions.
+9. For substantial reports, summaries, lessons, or mixed Arabic/English
+   output, load `output-intelligence`: pick the report template
+   (`tutrex output templates`), label claims (VERIFIED/OBSERVED/
+   INFERRED/UNVERIFIED/FAILED), run `tutrex output validate` before
+   presenting, and use `tutrex output learn` modes when learning is
+   requested. Presentation never changes facts or scope.
 
 ## Hard rules
 

@@ -2,6 +2,44 @@
 
 All notable changes to TUTREX are documented here.
 
+## [1.1.0] — 2026-12-31
+
+### Self-update (`tutrex --update`)
+
+- `tutrex --update` (alias `-u`, also bare `tutrex update`) updates a
+  per-user installation to the latest GitHub release for the current
+  platform: shows current/latest details and release notes, asks for
+  approval (skip with `--approve`), downloads the platform archive +
+  `SHA256SUMS`, verifies SHA-256, smoke-tests the bundled runtime,
+  installs atomically, and preserves the previous version for
+  `tutrex update --rollback`. `--check`/`--check-only` only reports.
+  The repository defaults to package.json `repository`
+  (`--repo`/`TUTREX_REPO` override). Unverified or checksum-mismatched
+  downloads are refused and leave the installation untouched.
+  Note: clients on v1.0.0 predate `--update`; they upgrade once via a
+  fresh release install, then self-update from v1.1.0 onward.
+
+### Output Intelligence Engine (template 1.1.0)
+
+- New bundled skill `output-intelligence` (14th core skill) installed by
+  `tutrex init` via the existing manifest/checksum mechanism, seeded into
+  the shared Skills library, included in the npm package (`templates/`)
+  and release archives. Existing projects receive it safely on re-init;
+  foreign same-id skills are reported as conflicts, never overwritten.
+- New deterministic CLI: `tutrex output config|templates|validate|learn|knowledge|glossary`
+  — preferences/presets, six adaptive report templates, evidence labels,
+  record-grounded learning modes, opt-in personal knowledge + glossary
+  (evidence-gated statuses), and report quality/Bidi gates (accuracy and
+  depth honestly reported as unavailable to automation).
+- New `/output` OpenCode command; template `AGENTS.md`/primary agent now
+  reference the skill. Docs: `docs/OUTPUT_INTELLIGENCE.md` (main,
+  architecture, developer guide) and `docs/OUTPUT_INTELLIGENCE_AR.md`
+  (Arabic user guide).
+- Fixed `skills list/search --global` library seeding path so bundled
+  skills (including the new one) are discoverable in existing libraries.
+- No new dependencies; Markdown remains the guaranteed export format
+  (HTML/PDF documented as guidance-only, not implemented).
+
 ## [1.0.0] — 2026-12-31
 
 First production release.
