@@ -10,7 +10,8 @@ the same day; §11 supersedes earlier broader wording where they conflict.
 **Phase A (expanded, §11.14) is implemented** on branch
 `feat/capability-layer-phase-a` (unreleased; see §11.15), **Phase B is
 implemented** on the same branch (§11.16), and **Phase C is implemented**
-(§11.17) — only the deferred follow-ups (§11.11) remain unimplemented.
+(§11.17). The former §11.11 follow-ups were reclassified 2027-01-01
+(§11.18) and are no longer planned milestones.
 
 ## 1. Origin (the two suggestions, developed)
 
@@ -38,7 +39,8 @@ four kinds.
 | D2 | SecLists location | **Shared per-user folder**, not per-project: `<userDataRoot()>/resources/seclists` (next to `skills-library`, honoring `TUTREX_HOME`). One download serves all projects. |
 | D3 | API-key services (Shodan/Censys/…) | **Explicit opt-in per service.** Presence of an env var alone never enables a service; the opt-in is recorded per project as an approval/decision (service id + env-var *name* + egress note — never the key value). |
 | D4 | Strengthening addendum (§11) | **Adopted in full.** Essentials 1–5 enter the design and expanded Phase A scope; strengtheners 6–10 land in Phase B; items 11–13 are deferred follow-ups needing their own go-ahead. |
-| D5 | WSL/Kali support | **Detection only in Phase A.** Capability location (local/WSL/Kali) is recorded from harmless path/version probes; executing recon tools inside WSL/Kali is deferred beyond Phase B. |
+| D5 | WSL/Kali support | **Detection only in Phase A** (later refined by D6). Capability location (local/WSL/Kali) is recorded from harmless path/version probes; executing recon tools inside WSL/Kali is deferred beyond Phase B. |
+| D6 | Former deferred follow-ups (2027-01-01) | **Reclassified (§11.18):** Docker cancelled/deferred indefinitely; WSL/Kali execution on-demand only; eval corpus = incremental practice. None gates a release; `--update` already delivers TUTREX code to every OS client while external tools/datasets/services stay approval-gated by design. |
 
 ## 3. Current state (evidence)
 
@@ -416,26 +418,42 @@ consumption, no installs (recorded statuses only, unless an explicit
 refresh is requested). Tasks are created/claimed only after approval,
 through the existing lifecycle.
 
-### 11.11 Deferred follow-ups (own approval required)
+### 11.11 Former follow-ups — RECLASSIFIED 2027-01-01 (§11.18)
 
-- **WSL/Kali execution** (beyond Phase B): running approved recon commands
-  inside WSL/Kali from the planner, with quoting/argv safety across the
-  boundary. Detection (§11.5) ships first by decision D5.
-- **Docker install/execution method**: `type: "docker"` with digest-pinned
-  official images, daemon detection, and Windows-path volume caveats.
-- **Atomic shared-dataset updates**: clone to a temp location → verify
-  sentinels/commit → swap into the shared SecLists folder, under an
-  exclusive lock on the dataset resource so concurrent sessions never
-  observe a half-updated dataset; sparse/subset checkouts per §5 profiles.
+These were originally listed as deferred features. Maintainer review
+(2027-01-01) reclassified all three: none gates any release, and none is
+covered by — or needed for — `tutrex --update`, which updates **TUTREX
+itself** for clients on every OS while deliberately never upgrading
+external tools, downloading datasets, or enabling API services (those
+stay separate approval-gated user decisions, §8).
 
-### 11.12 Eval fixtures (mandatory per feature; corpus grows later)
+- **WSL/Kali execution — ON-DEMAND ONLY.** Detection shipped in Phase A
+  (§11.5, D5) and is sufficient for native-Linux clients (unaffected) and
+  for Windows hosts. Running approved recon commands inside WSL/Kali from
+  the planner (quoting/argv safety, path translation, sudo boundaries)
+  should be built only on concrete demand from Windows+WSL users who keep
+  their tooling there — not speculatively.
+- **Docker install/execution — CANCELLED (deferred indefinitely).**
+  Digest-pinned official images would help only users with no package
+  manager and no Go; the daemon footprint, Windows volume-path caveats,
+  and image-maintenance burden outweigh that. The guided official-release
+  install path (checksum-verified) remains the supported route. Revisit
+  only on explicit user demand.
+- **Atomic shared-dataset updates — IMPLEMENTED in Phase B** (clone to
+  temp sibling → sentinel verify → locked swap → old removal). Remaining
+  sparse/subset-checkout optimization per §5 profiles is on-demand only,
+  alongside the full-clone default.
+
+### 11.12 Eval fixtures (mandatory per feature; corpus grows incrementally)
 
 Every parser, health transition, and planner rule ships with fixtures in
 the existing eval/test patterns: redacted sample outputs per source
 (incl. empty, malformed, duplicate-heavy, and contradictory cases),
 deterministic ingest expectations, and a generated-workspace check that
-the recon/browser Skill sections exist. A broad real-world corpus can
-grow afterward; it never gates Phase A parsers that already have fixtures.
+the recon/browser Skill sections exist. Per the 2027-01-01 reclassification
+(§11.18), growing a broader real-world corpus is an **ongoing incremental
+practice** whenever parsers or catalog entries change — not a milestone,
+not gated feature work, and invisible to end users by design.
 
 ### 11.13 Catalog quality gate and non-goals (applies from Phase A)
 
@@ -463,8 +481,8 @@ honest health state, not from entry count.
   refinement (§11.9), atomic dataset updates (§11.11, dataset part).
 - **Phase C:** unchanged — API-key service *execution* workflows under
   D3 opt-ins (records and enforcement already exist from Phase A).
-- **Deferred:** WSL/Kali execution, Docker methods, broader eval corpus
-  (§11.11) — each needs its own explicit go-ahead.
+- **Reclassified 2027-01-01 (§11.18):** WSL/Kali execution on-demand only,
+  Docker cancelled, eval corpus incremental practice (§11.11 as rewritten).
 
 ### 11.15 Phase A implementation status (2026-12-31, unreleased)
 
@@ -531,4 +549,34 @@ status → query → ingest). Tests: 3 additional (19 capability tests total:
 status view, opt-in-gated consumption + over-budget block +
 non-service `--units` rejection, catalog guidance). Still deferred,
 unchanged: WSL/Kali *execution*, Docker methods/execution, broader eval
-corpus (§11.11).
+corpus (§11.11 — as rewritten by §11.18 below).
+
+### 11.18 Reclassification decision (2027-01-01, maintainer)
+
+Question raised by the maintainer: what are the deferred follow-ups
+actually *for*, given TUTREX is developed centrally and every client —
+Linux or otherwise — can simply run `tutrex --update`?
+
+Decision: **none of the three former follow-ups is required for any
+release, and they are no longer planned milestones.**
+
+- `tutrex --update` delivers new TUTREX code to every OS client
+  (checksum-verified, rollback-capable). By design it never upgrades
+  external pentest tools, downloads datasets, or enables API services —
+  those remain separate approval-gated maintainer/user decisions (§8).
+  The reclassified items are therefore *not* gaps in the update path;
+  they are optional comfort/quality work for specific environments.
+- **Docker methods: cancelled** (deferred indefinitely; revisit only on
+  explicit demand). Official-release guided installs cover the audience
+  Docker would have served, without daemon/volume/digest burden.
+- **WSL/Kali execution: on-demand only.** Native-Linux clients gain
+  nothing (native package methods already work); Phase A detection plus
+  manual in-WSL execution covers Windows+WSL users until concrete demand
+  justifies the boundary complexity.
+- **Eval corpus expansion: incremental practice.** Fixtures-per-feature
+  (already mandatory) stays; broad corpus growth happens opportunistically
+  when parsers/catalog entries change. It is internal quality assurance,
+  never a user-facing milestone.
+- Atomic dataset updates (§11.11, originally deferred) were in fact
+  delivered in Phase B; sparse-checkout optimization follows the same
+  on-demand rule.
