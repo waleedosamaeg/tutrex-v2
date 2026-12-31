@@ -27,6 +27,11 @@ screenshots references, logs, or anything a finding will cite.
 4. Record provenance per artifact (source tool + version, target ref,
    timestamp, task/session) via `tutrex journal append --artifact <ref>`.
 5. Verify links resolve before reporting; broken refs block promotion.
+   "Resolve" means the file exists on disk under `.tutrex/evidence/` right
+   now (check, don't assume) — a ref string typed from memory is not
+   evidence. For bug candidates keep the baseline + injected pair together
+   under one task folder so the gate reviewer sees the differential without
+   hunting.
 6. Retention: keep only what continuity and reports need; flag raw material
    for user-directed disposal when the assessment closes.
 

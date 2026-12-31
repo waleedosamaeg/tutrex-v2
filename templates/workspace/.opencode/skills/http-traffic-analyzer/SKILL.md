@@ -29,7 +29,13 @@ for API-centric assessment and hypothesis evidence gathering.
    to hypotheses (`tutrex hypotheses create/update` with evidence refs).
 4. For live checks: minimum safe requests, budgets consumed via
    `tutrex sessions budget consume`, timeouts set, stop on anomalies.
-5. Record conclusions as observations/findings candidates — traffic alone
+5. Capture the **baseline-vs-injected pair**: for every candidate, save the
+   innocent request/response and the single-variable mutation side by side
+   (including the role/session used, e.g. two test accounts for IDOR) and
+   state the structural differential in one sentence. Blind classes need a
+   unique OOB token per probe with a silent control token — see
+   `bug-hunting-playbooks` references.
+6. Record conclusions as observations/findings candidates — traffic alone
    rarely confirms a vulnerability; route candidates to the evidence gate.
 
 ## Expected outputs

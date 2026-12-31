@@ -42,6 +42,12 @@ discover. Also load it when the user asks to widen scope or authorize a target.
 6. Respect `restrictedOperations` and `limits` (rate/request budgets,
    concurrent sessions). Consume shared budgets transactionally via
    `tutrex sessions budget consume …` for active work.
+7. Re-check per batch, not per project: scope can change between sessions
+   (or mid-task by another session). Before every batch of active requests,
+   re-run `tutrex scope check` for the exact targets, consume the batch
+   against the shared budget, and stop the batch if any target no longer
+   passes or the budget/rate ceiling is hit. Never treat a tool's default
+   concurrency or wordlist size as permission.
 
 ## Expected outputs
 

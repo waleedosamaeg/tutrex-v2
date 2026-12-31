@@ -69,7 +69,13 @@ fallback (e.g. crt.sh for subfinder) and is recorded.
    question+source+query inside its TTL is skipped unless `--force`.
    Promote candidates deliberately: `tutrex scope add pending <target>`,
    AppMap entries stay unverified on passive data alone; shared IPs/CDN
-   never imply ownership, ASN/CIDR never auto-expands scope.
+   never imply ownership, ASN/CIDR never auto-expands scope. Hold results
+   as an asset graph (host/url/endpoint/parameter/js-file nodes with
+   provenance + confidence; historical-only nodes decay in priority) and
+   score priority before any active step — see `bug-hunting-playbooks`
+   (`references/recon-priority-dedupe.md`). JS-revealed endpoints are
+   observed candidates: confirm with one scoped request before they are
+   facts, and drop dead/third-party URLs visibly as likely-noise.
 5. Only then propose active steps — each with tool, approval, rate/budget
    impact, exclusivity lock needs (multi-session), and completion criteria.
    Browser use (when you self-reported it available): isolated/in-app

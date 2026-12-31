@@ -16,6 +16,7 @@ const EXPECTED_SKILLS = [
   "http-traffic-analyzer", "technology-profiler", "scan-result-triage",
   "security-finding-reviewer", "evidence-manager", "pentest-report-writer",
   "learning-tutor", "knowledge-tracker", "output-formatter",
+  "bug-hunting-playbooks",
 ];
 
 test("generated opencode.jsonc is valid V2 config with safe permissions", (t) => {
@@ -50,6 +51,15 @@ test("all expected commands and skills are generated with real content", (t) => 
     assert.match(text, /^---\r?\nname:/m, skill);
     assert.match(text, /description:/, skill);
   }
+  // Bug-hunting knowledge must ship complete: playbooks, verification, recon/dedupe.
+  for (const ref of ["playbooks.md", "verification.md", "recon-priority-dedupe.md"]) {
+    const p = path.join(projectDir, ".opencode", "skills", "bug-hunting-playbooks", "references", ref);
+    assert.ok(fs.existsSync(p), `bug-hunting reference ${ref}`);
+    assert.ok(fs.readFileSync(p, "utf8").length > 1000, `${ref} has real content`);
+  }
+  const playbooks = fs.readFileSync(path.join(projectDir, ".opencode", "skills", "bug-hunting-playbooks", "references", "playbooks.md"), "utf8");
+  assert.match(playbooks, /Confirm:/, "playbooks carry confirm conditions");
+  assert.match(playbooks, /Reject:/, "playbooks carry reject conditions");
 });
 
 test("agents carry valid V2 frontmatter (description + mode, no legacy fields)", (t) => {
@@ -63,6 +73,8 @@ test("agents carry valid V2 frontmatter (description + mode, no legacy fields)",
   }
   const primary = fs.readFileSync(path.join(projectDir, ".opencode", "agents", "tutrex.md"), "utf8");
   assert.match(primary, /mode: primary/);
+  assert.match(primary, /bug-hunting-playbooks/, "primary agent knows the bug-hunting skill");
+  assert.match(primary, /baseline-vs-injected/, "primary agent knows the verification rule");
 });
 
 test("AGENTS.md and README reference AGENT_COMPATIBILITY.md", (t) => {

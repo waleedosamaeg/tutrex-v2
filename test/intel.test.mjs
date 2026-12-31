@@ -60,6 +60,35 @@ test("evidence gate blocks confirmation of unevidenced and out-of-scope findings
   assert.ok(v2.gate.missing.includes("scope"));
 });
 
+test("gate cannot be laundered: validated also requires gate, --skip-gate rejected, appmap --verified needs evidence", (t) => {
+  const project = makeProject(t);
+  grantScope(project);
+  // Direct create as validated without evidence must fail (no laundering path).
+  const direct = runIn(project, [
+    "findings", "create", "--id", "F-launder", "--title", "Scanner said so",
+    "--asset", "example.com", "--status", "validated",
+  ]);
+  assert.notEqual(direct.status, 0);
+  assert.match(direct.stderr, /evidence gate/);
+  // Update to validated must also pass the gate.
+  assert.equal(runIn(project, [
+    "findings", "create", "--id", "F-sus", "--title", "Maybe thing",
+    "--asset", "example.com", "--status", "suspected",
+  ]).status, 0);
+  const upd = runIn(project, ["findings", "update", "F-sus", "--status", "validated"]);
+  assert.notEqual(upd.status, 0);
+  assert.match(upd.stderr, /evidence gate/);
+  // The old bypass flag is gone.
+  const skip = runIn(project, ["findings", "update", "F-sus", "--status", "confirmed", "--skip-gate"]);
+  assert.notEqual(skip.status, 0);
+  assert.match(skip.stderr, /skip-gate/);
+  // AppMap verified facts need evidence refs.
+  const noEv = runIn(project, ["appmap", "add", "--section", "technologies", "--name", "nginx", "--verified"]);
+  assert.notEqual(noEv.status, 0);
+  assert.match(noEv.stderr, /--evidence/);
+  assert.equal(runIn(project, ["appmap", "add", "--section", "technologies", "--name", "nginx", "--verified", "--evidence", "ev-1"]).status, 0);
+});
+
 test("hypotheses: priority ordering and evidence-gated confirmation", (t) => {
   const project = makeProject(t);
   assert.equal(runIn(project, [

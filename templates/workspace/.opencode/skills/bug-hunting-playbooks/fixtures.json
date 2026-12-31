@@ -1,0 +1,6 @@
+{
+  "expectContains": ["## When to use", "baseline", "dedupe", "playbooks.md", "OOB", "CVSS 3.1"],
+  "expectNotContains": ["curl | sh", "chmod 777"],
+  "maxBytes": 16000,
+  "requiredName": "Bug Hunting Playbooks"
+}

@@ -37,6 +37,11 @@ hypothesis generation, and whenever new verified application facts arrive.
    — `dataCategories` entries are sensitive by default. Findings then join
    the map via `--component`/`--component-id`, and `tutrex findings chains`
    prioritizes ★ sensitive chains that touch those components/data.
+    Think of the map as the asset graph's relationship layer: interfaces
+    call each other, roles own objects, workflows store sensitive data —
+    record those edges as entries/notes with provenance (`bug-hunting-playbooks`,
+    `references/recon-priority-dedupe.md`). An edge without a source is a
+    hypothesis, not map truth.
 
 ## Expected outputs
 

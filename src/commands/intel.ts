@@ -112,10 +112,10 @@ export function cmdFindingsCreate(ctx: CmdCtx): void {
       grants: grants.length ? grants : undefined,
       createdAt: nowIso(), updatedAt: nowIso(),
     };
-    if (status === "confirmed") {
+    if (status === "confirmed" || status === "validated") {
       const gate = evaluateFindingGate(finding, p.scope, p.store.listFindings().map(findingFromStore));
       if (!gate.passed) {
-        throw new TutrexError(`finding cannot be created as "confirmed": evidence gate failed (missing: ${gate.missing.join(", ")}; score ${gate.score}/100). Create it as suspected and validate.`, "E_VALIDATION");
+        throw new TutrexError(`finding cannot be created as "${status}": evidence gate failed (missing: ${gate.missing.join(", ")}; score ${gate.score}/100). Create it as suspected and validate.`, "E_VALIDATION");
       }
     }
     p.store.upsertFinding(finding as unknown as Record<string, unknown>);
@@ -218,7 +218,10 @@ export function cmdFindingsUpdate(ctx: CmdCtx): void {
       if (!(FINDING_STATUSES as readonly string[]).includes(status)) throw new TutrexError(`status must be one of ${FINDING_STATUSES.join(", ")}`, "E_VALIDATION");
       updated.status = status as Finding["status"];
     }
-    if (opt(ctx, "severity")) updated.severity = opt(ctx, "severity") as string;
+    if (opt(ctx, "severity")) {
+      if (!(SEVERITIES as readonly string[]).includes(opt(ctx, "severity") as string)) throw new TutrexError(`severity must be one of ${SEVERITIES.join(", ")}`, "E_VALIDATION");
+      updated.severity = opt(ctx, "severity") as string;
+    }
     if (opt(ctx, "severity-rationale")) updated.severityRationale = opt(ctx, "severity-rationale") as string;
     if (opt(ctx, "impact")) updated.impact = opt(ctx, "impact") as string;
     if (opt(ctx, "remediation")) updated.remediation = opt(ctx, "remediation") as string;
@@ -248,7 +251,10 @@ export function cmdFindingsUpdate(ctx: CmdCtx): void {
     const repro = optList(ctx, "reproduction", false);
     if (repro.length) updated.reproductionSteps = [...(updated.reproductionSteps ?? []), ...repro];
     updated.updatedAt = nowIso();
-    if (updated.status === "confirmed" && !has(ctx, "skip-gate")) {
+    if (has(ctx, "skip-gate")) {
+      throw new TutrexError(`--skip-gate was removed: promotion to "validated"/"confirmed" always requires the evidence gate. Correct the finding's evidence/reproduction instead.`, "E_USAGE", EXIT.USAGE);
+    }
+    if (updated.status === "confirmed" || updated.status === "validated") {
       const all = p.store.listFindings().map(findingFromStore).map((f) => (f.id === id ? updated : f));
       const gate = evaluateFindingGate(updated, p.scope, all);
       if (!gate.passed) {
@@ -685,6 +691,9 @@ export function cmdAppmapAdd(ctx: CmdCtx): void {
   const sensitivity = opt(ctx, "sensitivity");
   if (sensitivity && !["critical", "high", "normal"].includes(sensitivity)) {
     throw new TutrexError("sensitivity must be one of critical|high|normal", "E_VALIDATION");
+  }
+  if (has(ctx, "verified") && optList(ctx, "evidence").length === 0) {
+    throw new TutrexError("appmap add --verified requires at least one --evidence ref: unverified inferences stay unverified (record them without --verified, with an open question if needed)", "E_VALIDATION");
   }
   withProject((p) => {
     const existing = p.store.getDoc<Record<string, unknown>>("applicationMap") ?? emptyApplicationMap();

@@ -19,8 +19,12 @@ proxy exports, or any bulk findings list needing review before recording.
 
 1. Inventory the output: tool, version, target, timestamp, approval ref —
    from the journal record, not assumptions. Missing provenance lowers trust.
-2. Normalize and deduplicate: same asset + same issue = one candidate,
-   merging evidence refs. Flag near-duplicates for reviewer judgement.
+2. Normalize and deduplicate by fingerprint — normalised host + class/CWE +
+   endpoint + parameter + payload-family (+ role observed as): same
+   fingerprint = one candidate, merging evidence refs. Flag near-duplicates
+   (same root cause, different surface) for reviewer judgement instead of
+   merging them away. Check existing findings/recon observations before
+   creating anything new; bulk scanner output is the #1 duplicate source.
 3. Classify each item: indicator (worth investigating), likely false
    positive (with reason), or strong candidate. Indicators are not findings.
 4. Record candidates as *suspected* findings (`tutrex findings create`)

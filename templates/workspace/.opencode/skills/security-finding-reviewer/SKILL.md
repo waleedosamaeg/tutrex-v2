@@ -37,6 +37,13 @@ confidence needs independent challenge. The quality-reviewer subagent uses it.
    never let a chain launder a suspected node into a confirmed impact.
 7. Hypotheses follow the same discipline: `confirmed` requires evidence;
    contradicting evidence must be recorded, not hidden.
+8. Playbook-grade verification (load `bug-hunting-playbooks`,
+   `references/verification.md`): demand the baseline-vs-injected artifact
+   pair with a one-sentence differential, a double-confirm repeat, and a
+   unique-token OOB callback for blind classes. Challenge severity with
+   CVSS 3.1 vectors (computed, never copied from a scanner) and reject the
+   known cheap versions: reflected ≠ XSS, error page ≠ SQLi, sequential ids
+   ≠ IDOR, CORS `*` on public data ≠ CORS finding, missing header ≠ high.
 
 ## Expected outputs
 
