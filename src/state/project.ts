@@ -202,6 +202,7 @@ export function currentNextActions(ctx: ProjectContext): NextActions {
     findings: ctx.store.listFindings(),
     links: ctx.store.listLinks(),
     appMap: ctx.store.getDoc<Record<string, unknown>>("applicationMap") ?? null,
+    reconRuns: ((ctx.store.getDoc<{ runs?: Array<Record<string, unknown>> }>("recon-runs")?.runs) ?? []),
   };
   return computeNextActions(snapshotLike as unknown as Parameters<typeof computeNextActions>[0]);
 }

@@ -42,9 +42,12 @@ methodology choice can override.
    validate that finding first (it unlocks/kills the chain); otherwise
    suggested finding links awaiting a confirm/reject decision → review them.
 9. Suspected findings → run the evidence gate.
-10. Coverage gaps in the current phase → plan the highest-value domain.
-11. Outstanding tasks → continue the oldest in-progress/pending task.
-12. Otherwise → the phase-appropriate starter step.
+10. Phase `recon` with granted authorization but **no completed recon runs
+    recorded** → `tutrex capabilities plan --profile recon-passive`
+    (explainable sources/fallbacks/egress/budgets from recorded state).
+11. Coverage gaps in the current phase → plan the highest-value domain.
+12. Outstanding tasks → continue the oldest in-progress/pending task.
+13. Otherwise → the phase-appropriate starter step.
 
 The Agent explains this recommendation (or argues a better one with reasons
 recorded via `tutrex decisions append`). `/next` surfaces the same logic.

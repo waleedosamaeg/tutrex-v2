@@ -53,6 +53,24 @@ to the CLI until then. Raw recon output should flow through
 evidence copy, question-keyed run registry with TTL) rather than being
 interpreted freehand each session.
 
+Phase B adds the **capability planner**: `tutrex capabilities plan
+--profile recon-passive|recon-full|recon-active` computes, from recorded
+state only, an explainable per-item plan (question answered, health/
+location, egress, opt-in state, estimated units against the existing
+budget store — metered services use `service:<id>:queries` keys and are
+blocked when headroom is insufficient, fresh-run skips, and automatic
+fallback substitution such as crt.sh for subfinder). Maintainers deselect
+with `--exclude`/`--only`; `--dry-run` guarantees no queries, installs, or
+budget use. `--apply` batch-installs missing executable/dataset items
+through the same approval-gated install core after a single confirmation.
+Service opt-in is a real recorded mechanic (`capabilities optin|optout`,
+latest approval decision wins; env values are never accepted). Browser
+HAR/JSONL captures and JS-bundle text now ingest through the same
+pipeline, corroboration across distinct sources upgrades confidence
+hints, passive-index IPs classify as shared-infrastructure, and shared
+datasets refresh via **atomic clone-verify-swap updates** under an
+exclusive dataset lock (`tutrex tools update <dataset> --approve`).
+
 ## Approval workflow (enforced by the CLI)
 
 ```bash

@@ -25,6 +25,7 @@ import {
 } from "./commands/intel.js";
 import { cmdToolsList, cmdToolsCheck, cmdToolsInstall, cmdToolsRemove, cmdToolsVerify, cmdToolsAdd } from "./commands/tools.js";
 import { cmdReconIngest, cmdReconRuns, cmdReconObservations } from "./commands/recon.js";
+import { cmdCapabilitiesPlan, cmdCapabilitiesOptin, cmdCapabilitiesOptout } from "./commands/capabilities.js";
 import {
   cmdSkillsList, cmdSkillsSearch, cmdSkillsCreate, cmdSkillsImport, cmdSkillsAdd,
   cmdSkillsValidate, cmdSkillsTest, cmdSkillsDiff, cmdSkillsUpdate, cmdSkillsRollback,
@@ -109,6 +110,10 @@ Tools & capabilities (approval-gated; separate from installing TUTREX itself):
 Recon ingest (deterministic parsing + run registry; executes nothing):
   recon ingest --source <id> --file <path> --query <q> [--asset <ref>] [--question <q>] [--ttl-days <n>] [--force] [--json]
   recon runs [--question <q>] [--source <id>] [--json] | recon observations [--class <c>] [--source <id>] [--json]
+
+Capability planner (deterministic, explainable; dry-run by default):
+  capabilities plan [--profile recon-passive|recon-full|recon-active] [--asset <ref>] [--exclude <id>] [--only <id>] [--dry-run] [--apply --approve] [--json]
+  capabilities optin <service> [--approve] | capabilities optout <service>   Record per-service opt-in/out for this project (env keys by name only, never values).
 
 Skills (shared library + per-project installs; user skills are never silently overwritten):
   skills list [--global|--project] [--json]
@@ -195,6 +200,7 @@ const COMMANDS: Record<string, string> = {
   sessions: "sessions",
   tools: "tools",
   recon: "recon",
+  capabilities: "capabilities",
   skills: "skills",
   appmap: "appmap",
   hypotheses: "hypotheses",
@@ -343,6 +349,12 @@ async function main(argv: string[]): Promise<number> {
       else if (sub === "runs" || sub === "") cmdReconRuns(tail);
       else if (sub === "observations") cmdReconObservations(tail);
       else throw new TutrexError(`unknown recon subcommand "${sub}" (ingest|runs|observations)`, "E_USAGE", EXIT.USAGE);
+      break;
+    case "capabilities":
+      if (sub === "plan" || sub === "") await cmdCapabilitiesPlan(tail);
+      else if (sub === "optin") await cmdCapabilitiesOptin(tail);
+      else if (sub === "optout" || sub === "opt-out") await cmdCapabilitiesOptout(tail);
+      else throw new TutrexError(`unknown capabilities subcommand "${sub}" (plan|optin|optout)`, "E_USAGE", EXIT.USAGE);
       break;
     case "skills":
       if (sub === "list" || sub === "") cmdSkillsList(tail);

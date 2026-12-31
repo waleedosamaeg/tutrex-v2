@@ -274,6 +274,14 @@ export function serviceEnvNames(def: ToolDefinition): string[] {
   return [...new Set(names)];
 }
 
+/** Sentinel check against one explicit root (used by atomic dataset updates). */
+export function verifyDatasetRoot(def: ToolDefinition, root: string): { ok: boolean; detail: string; found: string[]; missing: string[] } {
+  const { found, missing } = splitSentinels(def, root);
+  const total = (def.detection.sentinels ?? []).length;
+  if (missing.length > 0) return { ok: false, detail: `dataset incomplete at ${root}: missing sentinel(s) ${missing.join(", ")}`, found, missing };
+  return { ok: true, detail: `dataset complete at ${root} (${found.length}/${total} sentinel(s))`, found, missing };
+}
+
 function splitSentinels(def: ToolDefinition, root: string): { found: string[]; missing: string[] } {
   const sentinels = def.detection.sentinels ?? [];
   const found: string[] = [];

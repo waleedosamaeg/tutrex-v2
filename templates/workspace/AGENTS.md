@@ -66,7 +66,11 @@ sessions and checkpoints around compaction; correctness never depends on it.
    datasets (shared per-user SecLists), external services (per-service
    opt-in recorded; API keys env-var NAME only, never values), and
    harness capabilities you self-report (browser/web/subagents).
-   Approval workflow if anything must be installed/enabled.
+   Approval workflow if anything must be installed/enabled. In the recon
+   phase, start from the deterministic planner (`tutrex capabilities
+   plan --profile recon-passive|recon-full|recon-active`): it explains
+   sources/fallbacks/egress/opt-ins/budgets from recorded state, skips
+   fresh runs, and batch-installs missing pieces only with `--apply`.
 5. Obtain required approvals (permissions prompt / explicit user approval).
 6. Execute only approved work within scope, budgets, and rate limits.
    Route recon/tool output through `tutrex recon ingest` (deterministic

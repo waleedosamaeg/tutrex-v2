@@ -14,6 +14,7 @@ export type ObservationClassification =
   | "candidate-new"
   | "already-known"
   | "wildcard-artefact"
+  | "shared-infrastructure"
   | "likely-noise";
 
 export interface ParsedObservation {
@@ -58,12 +59,16 @@ const SOURCE_QUESTIONS: Record<string, string> = {
   shodan: "ports-services",
   censys: "ports-services",
   urlscan: "historical-urls",
+  browser: "js-routes",
+  js: "js-routes",
 };
 
 export function normalizeSourceId(raw: string): string {
   const s = raw.toLowerCase().trim();
   if (s === "crt.sh") return "crtsh";
   if (s === "wayback-cdx" || s === "wayback") return "wayback";
+  if (s === "javascript" || s === "js-endpoints") return "js";
+  if (s === "har") return "browser";
   return s;
 }
 
@@ -326,6 +331,87 @@ function parseUrlscan(text: string): ParseResult {
   }
 }
 
+function pathObservation(raw: string, meta?: Record<string, string | number>): ParsedObservation | null {
+  const v = raw.trim();
+  // App-relative paths only: no scheme, no protocol-relative, no traversal.
+  if (!v.startsWith("/") || v.startsWith("//") || v.includes("..") || /\s/.test(v) || v.length < 2 || v.length > 2048) return null;
+  if (!/^\/[A-Za-z0-9._\-~%]+(?:\/[A-Za-z0-9._\-~%]*)*(?:\?[A-Za-z0-9._\-~%&=+]*)?$/.test(v)) return null;
+  return { value: v, kind: "url", ...(meta ? { meta } : {}) };
+}
+
+function parseBrowser(text: string): ParseResult {
+  const trimmed = text.trim();
+  const observations: ParsedObservation[] = [];
+  if (trimmed.startsWith("{")) {
+    try {
+      const rec = JSON.parse(trimmed) as {
+        log?: { entries?: Array<{ request?: { url?: string; method?: string }; response?: { status?: number } }> };
+      };
+      const entries = rec.log?.entries ?? [];
+      if (Array.isArray(entries)) {
+        for (const e of entries) {
+          const url = e.request?.url;
+          if (typeof url !== "string") continue;
+          const meta: Record<string, string | number> = {};
+          if (e.request?.method) meta.method = e.request.method;
+          if (typeof e.response?.status === "number") meta.status = e.response.status;
+          const obs = urlObservation(url, meta) ?? pathObservation(url, meta);
+          if (obs) observations.push(obs);
+        }
+        return { observations, unparsed: false, format: "browser-har", notes: [] };
+      }
+    } catch { /* fall through to JSONL/lines */ }
+  }
+  // JSONL captures ({url|route|endpoint, method, status}) or plain URL lines.
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t || t.startsWith("#")) continue;
+    if (t.startsWith("{")) {
+      try {
+        const rec = JSON.parse(t) as Record<string, unknown>;
+        const raw = typeof rec.url === "string" ? rec.url : typeof rec.route === "string" ? rec.route : typeof rec.endpoint === "string" ? rec.endpoint : null;
+        if (!raw) continue;
+        const meta: Record<string, string | number> = {};
+        if (typeof rec.method === "string") meta.method = rec.method;
+        if (typeof rec.status === "number") meta.status = rec.status;
+        const obs = urlObservation(raw, meta) ?? pathObservation(raw, meta);
+        if (obs) observations.push(obs);
+        continue;
+      } catch { continue; }
+    }
+    const obs = anyObservation(t.split(/[\s,]/)[0] ?? "") ?? pathObservation(t.split(/[\s,]/)[0] ?? "");
+    if (obs) observations.push(obs);
+  }
+  return { observations, unparsed: false, format: "browser-lines", notes: [] };
+}
+
+function parseJs(text: string): ParseResult {
+  const observations: ParsedObservation[] = [];
+  const seen = new Set<string>();
+  const add = (obs: ParsedObservation | null) => {
+    if (!obs) return;
+    const key = obs.value.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    observations.push(obs);
+  };
+  // Quoted app-relative paths: "/api/v1/users", '/graphql', `/v2/items/${id}` (template holes stripped).
+  for (const m of text.matchAll(/["'`](\/[A-Za-z0-9._\-~%]+(?:\/[A-Za-z0-9._\-~%]*)*\/?(?:\?[^"'`\s]*)?)["'`]/g)) {
+    const cleaned = m[1].replace(/\$\{[^}]*\}/g, ":param");
+    add(pathObservation(cleaned) ?? urlObservation(cleaned));
+  }
+  // Absolute URLs appearing in bundles/config.
+  for (const m of text.matchAll(/https?:\/\/[A-Za-z0-9._\-~%/:?&=+]+/g)) {
+    add(urlObservation(m[0].replace(/[.,;]+$/, "")));
+  }
+  const notes: string[] = [];
+  const lower = text.toLowerCase();
+  if (/\.map["'`\s)]/.test(text) || lower.includes("sourcemap")) notes.push("source-map reference seen (candidate .map path is in observations if quoted)");
+  if (lower.includes("swagger") || lower.includes("openapi")) notes.push("swagger/openapi reference seen (API-doc candidate; fetch only as an authorized, budgeted mapping step)");
+  if (lower.includes("graphql")) notes.push("graphql reference seen (endpoint-presence candidate only; introspection-as-testing is assessment, not recon)");
+  return { observations, unparsed: observations.length === 0, format: "js-text", notes };
+}
+
 export function parseReconOutput(sourceRaw: string, text: string): ParseResult {
   const source = normalizeSourceId(sourceRaw);
   switch (source) {
@@ -340,6 +426,8 @@ export function parseReconOutput(sourceRaw: string, text: string): ParseResult {
     case "shodan": return parseShodan(text);
     case "censys": return parseCensys(text);
     case "urlscan": return parseUrlscan(text);
+    case "browser": return parseBrowser(text);
+    case "js": return parseJs(text);
     default:
       return { observations: [], unparsed: true, format: "unknown", notes: [`no ingest parser registered for source "${sourceRaw}"; raw output stored, nothing asserted`] };
   }
@@ -350,14 +438,21 @@ export interface ClassifiedObservation extends ParsedObservation {
   confidenceHint: "low" | "medium";
 }
 
-/** Deterministic classification against the known-value set (11.9 baseline rules). */
-export function classifyObservation(obs: ParsedObservation, knownKeys: Set<string>): ClassifiedObservation {
+/**
+ * Deterministic classification against the known-value set (11.9 rules).
+ * Passive index IPs (Shodan/Censys/urlscan) read `shared-infrastructure`:
+ * a shared/CDN address never implies ownership or authorization.
+ */
+export function classifyObservation(obs: ParsedObservation, knownKeys: Set<string>, source = ""): ClassifiedObservation {
   const value = obs.value;
   if (value.startsWith("*.")) {
     return { ...obs, value: value.slice(2), classification: "wildcard-artefact", confidenceHint: "low" };
   }
   const keys = [value.toLowerCase(), ...(obs.hostKey ? [obs.hostKey.toLowerCase()] : [])];
   const alreadyKnown = keys.some((k) => knownKeys.has(k));
+  if (!alreadyKnown && obs.kind === "ip" && ["shodan", "censys", "urlscan"].includes(source)) {
+    return { ...obs, classification: "shared-infrastructure", confidenceHint: "low" };
+  }
   return {
     ...obs,
     classification: alreadyKnown ? "already-known" : "candidate-new",

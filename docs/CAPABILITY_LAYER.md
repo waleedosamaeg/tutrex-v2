@@ -8,8 +8,9 @@ phases in §7 after the then-current work is committed (see Coordination
 note in §9). A follow-up strengthening review (§11) was adopted in full
 the same day; §11 supersedes earlier broader wording where they conflict.
 **Phase A (expanded, §11.14) is implemented** on branch
-`feat/capability-layer-phase-a` (unreleased; see §11.15) — Phases B/C and
-the deferred follow-ups are not.
+`feat/capability-layer-phase-a` (unreleased; see §11.15), and **Phase B
+is implemented** on the same branch (§11.16) — Phase C and the deferred
+follow-ups are not.
 
 ## 1. Origin (the two suggestions, developed)
 
@@ -484,3 +485,28 @@ browser modes, capability inventory). Acceptance criteria 1–10 and 14 —
 Explicitly NOT in Phase A: planner/quotas/browser-capture ingest (Phase B
 design stands), provider execution (Phase C), WSL/Kali execution and
 Docker (deferred).
+
+### 11.16 Phase B implementation status (2026-12-31, unreleased)
+
+Implemented on the same branch, in a follow-up commit after Phase A:
+`src/capabilities.ts` deterministic planner (profiles
+`recon-passive|recon-full|recon-active`; per-item why/question/health/
+location/egress/estimate/budget/fallback; fresh-run skip via the run
+registry; `--exclude`/`--only`; guided-only honesty); `tutrex capabilities
+plan` with side-effect-free `--dry-run` and `--apply` batch installs
+through the refactored shared install core (`installToolWithProject`);
+recorded `capabilities optin|optout` backed by latest-approval-decision
+semantics in the store (D3 made mechanical); §11.6 headroom blocking on
+`service:<id>:queries` budgets (actual-use recording remains the existing
+`sessions budget consume` command, documented in the recon skill);
+browser HAR/JSONL + JS-text ingest parsers (§§11.7–11.8 candidates only);
+§11.9 corroboration (≥2 distinct sources ⇒ medium hint, still never
+verified from passive data) and `shared-infrastructure` classification
+for passive-index IPs; atomic dataset updates (clone to temp sibling →
+sentinel verify → locked swap → old removal) for git-clone datasets;
+`plan next` recon-planner recommendation (§11.14/§10 rule 10). Tests:
+5 additional (16 capability tests; deterministic planner unit tests,
+opt-in/budget CLI flow, browser/JS ingest, corroboration, atomic update
+against a local git fixture, plan-next transition). Explicitly NOT in
+Phase B: provider execution (Phase C), WSL/Kali execution, Docker
+methods (deferred, §11.11).

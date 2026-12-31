@@ -12,7 +12,7 @@ const BOOLEAN_FLAGS = new Set([
   "help", "version", "json", "yes", "approve", "force", "learning", "no-learning",
   "verified", "clear", "on", "off", "allow-unverified", "sudo",
   "allow-sudo", "global", "project", "stable", "install", "no-record", "verbose", "check-only", "update", "no-update-check",
-  "check", "rollback", "apply", "execution", "from-library", "no-quiz", "sanitize-for-sharing",
+  "check", "rollback", "apply", "execution", "from-library", "no-quiz", "sanitize-for-sharing", "dry-run",
 ]);
 
 export function parseArgv(argv: string[]): CmdCtx {

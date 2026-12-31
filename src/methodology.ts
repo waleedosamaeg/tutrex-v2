@@ -40,6 +40,8 @@ export interface MethodologyInput {
   findings: Array<Record<string, unknown>>;
   links?: Array<Record<string, unknown>>;
   appMap?: Record<string, unknown> | null;
+  /** Completed recon-ingest runs (capability run registry), when tracked. */
+  reconRuns?: Array<Record<string, unknown>>;
 }
 
 const PHASE_SUGGESTIONS: Record<string, { action: string; why: string }> = {
@@ -186,6 +188,22 @@ export function computeNextActions(input: MethodologyInput): NextActions {
       recommended: `Validate ${unvalidated.length} suspected finding(s) with the evidence gate (tutrex findings validate <id>)`,
       rationale: "suspected issues must pass reproducibility/evidence/scope checks before being treated as vulnerabilities",
       alternatives: ["mark duplicates or false positives with reasons"],
+    };
+  }
+
+  // Capability planner: in recon phase with authorization granted but no
+  // recorded recon runs yet, the explainable capability plan outranks
+  // generic coverage advice — it picks sources from current health,
+  // fallbacks, egress and budget headroom instead of blind re-runs.
+  if (input.phase === "recon" && Array.isArray(input.reconRuns) && input.reconRuns.filter((r) => String(r.status ?? "completed") === "completed").length === 0) {
+    return {
+      ...base,
+      recommended: "Plan passive recon from recorded state: `tutrex capabilities plan --profile recon-passive` — then run the ready items (each still scope/budget-checked at execution) and `tutrex recon ingest` their output",
+      rationale: "phase=recon with no completed recon runs recorded; the planner deterministically explains which sources answer the open questions given current capability health/locations, fallbacks, egress levels, opt-ins, and budget headroom — so sessions don't duplicate queries or burn metered calls",
+      alternatives: [
+        "run `/start-recon` for the full phased recon workflow",
+        "continue an outstanding task below if one is already the critical path",
+      ],
     };
   }
 

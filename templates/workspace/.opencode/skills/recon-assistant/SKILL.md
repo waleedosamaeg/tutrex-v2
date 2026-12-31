@@ -18,7 +18,11 @@ output into observations, and classifying what is confirmed vs inferred.
   `tutrex findings list`, journal tail) — never duplicate finished work.
 - Capability state checked, not assumed (`tutrex tools list`,
   `tutrex tools check [id] [--kind <kind>] [--location local|wsl|kali]`,
-  `tutrex doctor`): kinds are `executable`, `dataset` (e.g. SecLists in the
+  `tutrex doctor`), then planned explainably:
+  `tutrex capabilities plan --profile recon-passive|recon-full|recon-active [--asset <ref>] [--exclude <id>] [--only <id>] [--dry-run]`
+  (deterministic from recorded health/budgets/opt-ins/fresh runs; `--apply
+  --approve` batch-installs missing pieces after one confirmation).
+  Kinds are `executable`, `dataset` (e.g. SecLists in the
   shared per-user resources folder, detected system-first),
   `external-service`, and `harness-capability` (browser/web — self-reported
   by you at session start; the CLI cannot verify them). Health
@@ -33,7 +37,7 @@ output into observations, and classifying what is confirmed vs inferred.
 | Historical URLs/hosts | Wayback CDX, urlscan **search only** | passive query-metadata; urlscan *submit* is submit-content — barred by default |
 | Hosts/ports/services (passive) | Shodan, Censys (**only with recorded per-service opt-in**; keys are env-var names only, never values, never in argv/logs) | passive query-metadata, may consume metered quota |
 | Live web tech/status | httpx | active-light on authorized assets, budget-bound |
-| Routes/JS surface | katana; in-app browser (isolated preferred) for SPA/network capture | active crawl / mapping; test accounts only |
+| Routes/JS surface | katana; in-app browser (isolated preferred) for SPA/network capture (HAR/JSONL → `recon ingest --source browser`); JS bundles → `recon ingest --source js` (quoted paths/URLs, swagger/graphql presence as notes) | active crawl / mapping; test accounts only |
 | Content discovery | ffuf with a curated **short** SecLists subset | active; approval + rate/budget + lock; never password lists for recon |
 | Ports/services (direct) | nmap | active; scope check + approval + budget, after passive data |
 
@@ -42,8 +46,17 @@ to a third party) < `submit-content` (content is published/retained by a
 third party; separate level-specific approval, never in default plans).
 Missing capability → approval workflow (`tutrex tools install` shows exact
 argv/source/size before anything downloads; SecLists goes to the shared
-user resources folder, never per-project); declining substitutes the
-fallback (e.g. crt.sh for subfinder) and is recorded.
+user resources folder, never per-project, and refreshes atomically via
+`tutrex tools update` clone-verify-swap under lock); declining substitutes
+the fallback (e.g. crt.sh for subfinder) and is recorded. API services:
+record the opt-in first (`tutrex capabilities optin <service>`), set a
+metering budget (`tutrex sessions budget set service:<id>:queries <n>`),
+and record actual usage after approved queries (`sessions budget consume
+service:<id>:queries <n>`) — the planner blocks items whose estimate
+exceeds remaining budget instead of letting you overspend. Corroboration:
+the same host from ≥2 distinct sources upgrades its confidence hint
+(never to verified on passive data alone); passive-index IPs classify as
+`shared-infrastructure`, never ownership.
 
 ## Workflow
 

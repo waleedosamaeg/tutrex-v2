@@ -696,6 +696,14 @@ export class Store {
     return rows.some((r) => (!r.session_id || !sessionId || r.session_id === sessionId) && (!r.expires_at || new Date(r.expires_at) > new Date()));
   }
 
+  /** Latest decision for an action+resource (opt-in/opt-out semantics need recency, not any-ever-granted). */
+  latestApprovalDecision(action: string, resource: string): { status: string; approvalId: string; decidedAt: string | null } | null {
+    const row = this.db.prepare(
+      "SELECT approval_id,status,decided_at FROM approvals WHERE action=? AND resource=? ORDER BY COALESCE(decided_at,requested_at) DESC LIMIT 1",
+    ).get(action, resource) as { approval_id: string; status: string; decided_at: string | null } | undefined;
+    return row ? { status: row.status, approvalId: row.approval_id, decidedAt: row.decided_at } : null;
+  }
+
   // ---- budgets / stop --------------------------------------------------------
   setBudget(key: string, limit: number): void {
     this.db.prepare("INSERT INTO budgets(key,limit_value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET limit_value=excluded.limit_value")

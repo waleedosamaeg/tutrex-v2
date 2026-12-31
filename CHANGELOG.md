@@ -40,6 +40,20 @@ All notable changes to TUTREX are documented here.
   at session start, and ingest-first workflows. Phase B (planner, quota
   accounting, browser-capture ingest) and WSL/Docker execution remain
   deferred per the design doc. 11 new tests; full suite 132/132.
+- **Phase B:** `tutrex capabilities plan` — deterministic, explainable
+  planning (`recon-passive|recon-full|recon-active` profiles, per-item
+  why/question/egress/estimate, fallback substitution, fresh-run skips,
+  `--exclude`/`--only`, side-effect-free `--dry-run`, and `--apply`
+  batch installs through the shared install core after one confirmation);
+  recorded per-service `capabilities optin|optout` (latest decision wins)
+  with metering budgets (`service:<id>:queries`) that block over-budget
+  items; browser HAR/JSONL and JS-bundle ingest parsers; cross-source
+  corroboration confidence upgrades and `shared-infrastructure`
+  classification for passive-index IPs; **atomic shared-dataset updates**
+  (clone→verify→swap under an exclusive lock, old copy removed only after
+  verification); and a `plan next` rule recommending the planner in recon
+  phase before any runs are recorded. 5 more tests (16 capability tests
+  total).
 
 ### Study Journey (`/study`)
 

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { makeProject, runIn } from "./helpers.mjs";
+import { execFileSync } from "node:child_process";
+import { makeProject, runIn, distUrl } from "./helpers.mjs";
 
 function seedSecLists(project) {
   const root = path.join(project.env.TUTREX_HOME, "resources", "seclists");
@@ -213,4 +214,180 @@ test("custom dataset definition registers via tools add and verifies from the sh
   const parsed = JSON.parse(runIn(project, ["tools", "check", "customlists", "--json"]).stdout)[0];
   assert.equal(parsed.kind, "dataset");
   assert.equal(parsed.health, "verified", parsed.detail);
+});
+
+// ---- Capability Layer Phase B ----
+
+function fakeEntry(id, over = {}) {
+  return {
+    id, name: id, description: "", purpose: "", officialUrl: "https://example.com",
+    supportedOs: ["windows", "linux", "macos"], supportedArch: ["x64"],
+    detection: { executables: [id], versionArgs: ["--version"] },
+    installMethods: [{ id: "guide", type: "guide", requiresPrivilege: false, platforms: ["windows", "linux", "macos"], instructions: "manual" }],
+    requiresPrivilege: false, dependencies: [], updatePolicy: "manual",
+    kind: "executable", phases: ["recon"], mode: "passive", auth: { type: "none" }, egressLevel: "none",
+    status: { state: "missing", tutrexInstalled: false },
+    ...over,
+  };
+}
+
+test("planner unit: fallback substitution, opt-in precedence, budget block, exclusion", async (t) => {
+  const caps = await import(distUrl("capabilities.js"));
+  const entries = [
+    fakeEntry("subfinder", { status: { state: "missing", tutrexInstalled: false } }),
+    fakeEntry("crtsh", { kind: "external-service", auth: { type: "none" }, egressLevel: "query-metadata", status: { state: "present", health: "verified", tutrexInstalled: false } }),
+    fakeEntry("wayback-cdx", { kind: "external-service", auth: { type: "none" }, egressLevel: "query-metadata", status: { state: "unknown", tutrexInstalled: false } }),
+    fakeEntry("shodan", { kind: "external-service", auth: { type: "api-key", env: "SHODAN_API_KEY" }, egressLevel: "query-metadata", status: { state: "present", health: "present-unverified", tutrexInstalled: false } }),
+    fakeEntry("censys", { kind: "external-service", auth: { type: "api-key", env: "CENSYS_API_ID" }, egressLevel: "query-metadata", status: { state: "unknown", tutrexInstalled: false } }),
+  ];
+  const base = {
+    entries, reconRuns: [], authorizedAssets: ["example.com"], profile: "recon-passive",
+    platformOs: "linux", primaryPackageManager: "apt", authorizationStatus: "granted",
+    budgets: [{ key: "service:shodan:queries", limit: 5, used: 5 }],
+  };
+  const noOpt = caps.buildCapabilityPlan({ ...base, budgets: [], optedIn: [] });
+  const byId = (p) => new Map(p.items.map((i) => [i.id, i]));
+  assert.equal(byId(noOpt).get("subfinder").status, "fallback-substituted");
+  assert.equal(byId(noOpt).get("crtsh").runnable, true);
+  assert.equal(byId(noOpt).get("shodan").status, "needs-optin");
+  const withOpt = caps.buildCapabilityPlan({ ...base, optedIn: ["shodan"] });
+  assert.equal(byId(withOpt).get("shodan").status, "blocked-budget");
+  assert.equal(byId(withOpt).get("shodan").budgetRemaining, 0);
+  const excluded = caps.buildCapabilityPlan({ ...base, budgets: base.budgets, optedIn: ["shodan"], exclude: ["crtsh"] });
+  assert.equal(byId(excluded).get("crtsh").status, "excluded");
+  // Fresh run suppresses the same source+question+query.
+  const { sha256 } = await import(distUrl("atomic.js"));
+  const hash = sha256(`crtsh\ncert-names\nexample.com`);
+  const fresh = caps.buildCapabilityPlan({
+    ...base, optedIn: [], budgets: [],
+    reconRuns: [{ source: "crtsh", question: "cert-names", queryHash: hash, completedAt: new Date().toISOString(), status: "completed" }],
+  });
+  assert.equal(byId(fresh).get("crtsh").status, "fresh-skip");
+});
+
+test("capabilities optin/optout gate the planner; dry-run consumes no budget", (t) => {
+  const project = makeProject(t);
+  const declined = runIn(project, ["capabilities", "optin", "shodan"], { input: "no\n" });
+  assert.equal(declined.status, 5, declined.stdout + declined.stderr);
+  let plan = JSON.parse(runIn(project, ["capabilities", "plan", "--profile", "recon-passive", "--dry-run", "--asset", "example.com", "--json"]).stdout);
+  assert.equal(plan.items.find((i) => i.id === "shodan").status, "needs-optin");
+  assert.equal(runIn(project, ["capabilities", "optin", "shodan", "--approve"]).status, 0);
+  project.env.SHODAN_API_KEY = "test-key-value";
+  assert.equal(runIn(project, ["tools", "check", "shodan"]).status, 0);
+  assert.equal(runIn(project, ["sessions", "budget", "set", "service:shodan:queries", "1"]).status, 0);
+  assert.equal(runIn(project, ["sessions", "budget", "consume", "service:shodan:queries", "1"]).status, 0);
+  plan = JSON.parse(runIn(project, ["capabilities", "plan", "--profile", "recon-passive", "--dry-run", "--asset", "example.com", "--json"]).stdout);
+  const shodan = plan.items.find((i) => i.id === "shodan");
+  assert.equal(shodan.optedIn, true);
+  assert.equal(shodan.status, "blocked-budget");
+  const budgets = runIn(project, ["sessions", "budget", "list"]).stdout;
+  assert.match(budgets, /service:shodan:queries: 1\/1/, "dry-run plan consumed nothing");
+  assert.equal(runIn(project, ["capabilities", "optout", "shodan"]).status, 0);
+  plan = JSON.parse(runIn(project, ["capabilities", "plan", "--dry-run", "--asset", "example.com", "--json"]).stdout);
+  assert.equal(plan.items.find((i) => i.id === "shodan").status, "needs-optin", "latest decision (denied) wins over the earlier opt-in");
+});
+
+test("recon ingest Phase B: browser HAR, JS endpoints, corroboration upgrade, shared-infrastructure IPs", (t) => {
+  const project = makeProject(t);
+  const har = path.join(project.projectDir, "capture.har");
+  fs.writeFileSync(har, JSON.stringify({ log: { entries: [{ request: { url: "https://example.com/api/v1/me", method: "GET" }, response: { status: 200 } }] } }));
+  const b = JSON.parse(runIn(project, ["recon", "ingest", "--source", "browser", "--file", har, "--query", "example.com", "--json"]).stdout);
+  assert.equal(b.format, "browser-har");
+  assert.ok(b.candidates.includes("https://example.com/api/v1/me"));
+  const jsFile = path.join(project.projectDir, "app.js");
+  fs.writeFileSync(jsFile, 'fetch("/api/v2/items"); const g="/graphql"; const s="https://example.com/api/docs/swagger.json";');
+  const j = JSON.parse(runIn(project, ["recon", "ingest", "--source", "js", "--file", jsFile, "--query", "example.com", "--json"]).stdout);
+  assert.ok(j.candidates.includes("/api/v2/items"));
+  assert.ok(j.candidates.includes("/graphql"));
+  const runs = JSON.parse(runIn(project, ["recon", "runs", "--source", "js", "--json"]).stdout);
+  assert.ok((runs[0].notes ?? []).some((n) => n.includes("swagger")), "swagger presence noted as candidate signal");
+  // Corroboration: same host from a second independent source upgrades hint.
+  const subs = path.join(project.projectDir, "subs.txt");
+  fs.writeFileSync(subs, "api.example.com\n");
+  runIn(project, ["recon", "ingest", "--source", "subfinder", "--file", subs, "--query", "example.com"]);
+  const crt = path.join(project.projectDir, "crt.json");
+  fs.writeFileSync(crt, JSON.stringify([{ name_value: "api.example.com\nwww.example.com" }]));
+  runIn(project, ["recon", "ingest", "--source", "crtsh", "--file", crt, "--query", "example.com"]);
+  const obs = JSON.parse(runIn(project, ["recon", "observations", "--json"]).stdout);
+  const api = obs.find((o) => o.value === "api.example.com");
+  assert.deepEqual([...api.sources].sort(), ["crtsh", "subfinder"]);
+  assert.equal(api.confidenceHint, "medium");
+  const www = obs.find((o) => o.value === "www.example.com");
+  assert.equal(www.confidenceHint, "low");
+  // Shared-infrastructure: passive-index IPs never imply ownership.
+  const sho = path.join(project.projectDir, "shodan.json");
+  fs.writeFileSync(sho, JSON.stringify({ matches: [{ ip_str: "203.0.113.9", hostnames: ["shared.example.net"] }] }));
+  const s = JSON.parse(runIn(project, ["recon", "ingest", "--source", "shodan", "--file", sho, "--query", "example.com", "--json"]).stdout);
+  assert.equal(s.counts["shared-infrastructure"], 1);
+});
+
+test("atomic dataset update: clone-verify-swap replaces content and releases the lock", (t) => {
+  const project = makeProject(t);
+  let gitOk = true;
+  try { execFileSync("git", ["--version"], { encoding: "utf8" }); } catch { gitOk = false; }
+  if (!gitOk) { t.skip("git not available"); return; }
+  const srcDir = path.join(project.projectDir, "src-repo");
+  fs.mkdirSync(srcDir, { recursive: true });
+  const git = (args) => execFileSync("git", ["-C", srcDir, "-c", "user.email=a@b.c", "-c", "user.name=T", ...args], { encoding: "utf8" });
+  fs.writeFileSync(path.join(srcDir, "list.txt"), "v1-admin\n");
+  git(["init", "-q"]); git(["add", "."]); git(["commit", "-qm", "v1"]);
+  const defsPath = path.join(project.projectDir, "custom-dataset2.yaml");
+  const srcYaml = srcDir.replace(/\\/g, "/");
+  fs.writeFileSync(defsPath, [
+    "id: customlists2",
+    "name: Custom Lists 2",
+    "description: atomic update fixture dataset",
+    "purpose: test atomic updates",
+    "officialUrl: https://example.com/customlists2",
+    "kind: dataset",
+    "mode: passive",
+    "egressLevel: none",
+    "detection:",
+    "  executables: []",
+    "  versionArgs: []",
+    "  datasetRoots: [user-resources]",
+    "  sentinels: [list.txt]",
+    "installMethods:",
+    "  - id: git-clone-shared",
+    "    type: git-clone",
+    "    manager: git",
+    `    argv: [git, "clone", "--depth", "1", "${srcYaml}", "{userDataRoot}/resources/customlists2"]`,
+    "    requiresPrivilege: false",
+    "    platforms: [windows, linux, macos]",
+    "requiresPrivilege: false",
+    "dependencies: [git]",
+    "updatePolicy: manual",
+    "uninstall:",
+    "    instructions: remove the shared folder manually with approval",
+    "",
+  ].join("\n"));
+  assert.equal(runIn(project, ["tools", "add", defsPath]).status, 0);
+  const dest = path.join(project.env.TUTREX_HOME, "resources", "customlists2");
+  const inst = runIn(project, ["tools", "install", "customlists2", "--approve"]);
+  assert.equal(inst.status, 0, inst.stdout + inst.stderr);
+  assert.match(fs.readFileSync(path.join(dest, "list.txt"), "utf8"), /v1-admin/);
+  fs.writeFileSync(path.join(srcDir, "list.txt"), "v2-admin\n");
+  git(["add", "."]); git(["commit", "-qm", "v2"]);
+  const upd = runIn(project, ["tools", "update", "customlists2", "--approve"]);
+  assert.equal(upd.status, 0, upd.stdout + upd.stderr);
+  assert.match(fs.readFileSync(path.join(dest, "list.txt"), "utf8"), /v2-admin/);
+  const siblings = fs.readdirSync(path.dirname(dest));
+  assert.ok(!siblings.some((s) => s.includes(".update-tmp") || s.includes(".old-")), `no temp/backup leftovers: ${siblings.join(",")}`);
+  const locks = runIn(project, ["sessions", "locks", "list"]).stdout;
+  assert.match(locks, /No active locks/);
+});
+
+test("plan next: recon phase with no runs recommends the capability planner; after ingest it moves on", (t) => {
+  const project = makeProject(t);
+  const setAuth = runIn(project, ["scope", "set-authorization", "--status", "granted", "--declaration", "own lab test"]);
+  assert.equal(setAuth.status, 0, setAuth.stdout + setAuth.stderr);
+  assert.equal(runIn(project, ["scope", "add", "authorized", "example.com"]).status, 0);
+  assert.equal(runIn(project, ["plan", "set-phase", "recon"]).status, 0);
+  const before = JSON.parse(runIn(project, ["plan", "next", "--json"]).stdout);
+  assert.match(before.recommended, /capabilities plan/);
+  const fixture = path.join(project.projectDir, "subs.txt");
+  fs.writeFileSync(fixture, "api.example.com\n");
+  assert.equal(runIn(project, ["recon", "ingest", "--source", "subfinder", "--file", fixture, "--query", "example.com"]).status, 0);
+  const after = JSON.parse(runIn(project, ["plan", "next", "--json"]).stdout);
+  assert.ok(!/capabilities plan/.test(after.recommended), `moved on from planner advice: ${after.recommended}`);
 });

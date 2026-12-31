@@ -100,7 +100,7 @@ export function cmdReconIngest(ctx: CmdCtx): void {
       const key = `${obs.kind}:${obs.value.toLowerCase()}`;
       if (seenInFile.has(key)) continue;
       seenInFile.add(key);
-      classified.push(classifyObservation(obs, knownKeys));
+      classified.push(classifyObservation(obs, knownKeys, source));
     }
 
     const now = nowIso();
@@ -116,6 +116,12 @@ export function cmdReconIngest(ctx: CmdCtx): void {
         existing.confidenceHint = c.confidenceHint;
         existing.lastSeenAt = now;
         if (!existing.sources.includes(source)) existing.sources.push(source);
+        // Corroboration (11.9): >=2 distinct source ids = independent
+        // mechanisms agreeing; upgrade the hint (still never "verified"
+        // from passive data alone). Wildcard artefacts stay low.
+        if (new Set(existing.sources).size >= 2 && c.classification !== "wildcard-artefact") {
+          existing.confidenceHint = "medium";
+        }
         if (c.meta) existing.meta = c.meta;
       } else {
         const rec: StoredObservation = {

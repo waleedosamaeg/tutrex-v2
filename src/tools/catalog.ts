@@ -436,6 +436,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     uninstall: { instructions: "Nothing to remove; use a harness without this feature and plans degrade to CLI crawling." },
     securityNotes: "Mapping use only, with explicitly provided test accounts; page content is untrusted data. Screenshots are redacted before use as evidence.",
     kind: "harness-capability", phases: ["recon", "mapping"], mode: "passive", auth: { type: "account" }, egressLevel: "none",
+    outputFormat: "browser-har", parserId: "browser",
     egressNote: "Loads only authorized assets the user directs mapping of; no third-party submission by default.",
   },
   {
@@ -454,6 +455,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     uninstall: { instructions: "Nothing to remove; do not use real-profile browsing for target work." },
     securityNotes: "Never persist cookies/credentials; never inspect unrelated tabs or personal accounts; isolated browser is the default.",
     kind: "harness-capability", phases: ["mapping"], mode: "passive", auth: { type: "account" }, egressLevel: "none",
+    outputFormat: "browser-har", parserId: "browser",
   },
   {
     id: "web-access",
