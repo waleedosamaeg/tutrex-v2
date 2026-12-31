@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import { detectPlatform, probePowerShellPolicy, type PlatformInfo } from "../platform.js";
 import { tutrexVersion, runtimePin, OPENCODE_DOCS_URL } from "../version.js";
 import { findTutrexProject, globalLibraryRoot, installRoot } from "../paths.js";
-import { readInstallationRecord } from "../install.js";
+import { readInstallationRecord, readUpdateNoticeCache, updateCheckCachePath } from "../install.js";
+import { compareVersions } from "../version.js";
 import type { CmdCtx } from "./common.js";
 import { print } from "./common.js";
 
@@ -51,6 +52,19 @@ export function collectDoctor(): Record<string, unknown> {
       ? `installed ${record.currentVersion} (runtime ${record.runtimeVersion}) at ${record.installRoot}${record.previousVersion ? `; previous ${record.previousVersion} kept for rollback` : ""}`
       : "no per-user product installation record found (you may be running from a source checkout — that is supported for development)",
   });
+  {
+    const cached = readUpdateNoticeCache(updateCheckCachePath());
+    const current = tutrexVersion();
+    if (process.env.TUTREX_NO_UPDATE_CHECK === "1") {
+      checks.push({ name: "update-check", status: "warn", detail: "startup update notices disabled (TUTREX_NO_UPDATE_CHECK=1); run `tutrex --update --check` manually anytime" });
+    } else if (cached && compareVersions(cached.latestVersion, current) > 0) {
+      checks.push({ name: "update-check", status: "warn", detail: `update available: TUTREX v${cached.latestVersion} (you have v${current}); last checked ${cached.checkedAt} — run \`tutrex --update\` to upgrade` });
+    } else if (cached) {
+      checks.push({ name: "update-check", status: "ok", detail: `no newer release known (last checked ${cached.checkedAt}, status ${cached.status}); startup notices check at most once a day` });
+    } else {
+      checks.push({ name: "update-check", status: "ok", detail: "no cached update check yet; installed clients check silently at most once a day and warn on stderr when a newer release exists (disable: TUTREX_NO_UPDATE_CHECK=1)" });
+    }
+  }
   checks.push({
     name: "sqlite",
     status: "ok",

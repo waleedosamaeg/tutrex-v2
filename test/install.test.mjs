@@ -61,18 +61,18 @@ test("per-user self-install, upgrade preserves previous, rollback works, uninsta
   assert.match(runLauncher(launcher).stdout, new RegExp(pkgVersion.replace(/\./g, "\\.")));
 
   // Upgrade to a newer staged version.
-  const v2 = makeStaged(path.join(base, "v2"), "1.1.1");
+  const v2 = makeStaged(path.join(base, "v2"), "1.2.1");
   assert.equal(runCli(["self-install", "--source", v2], { env }).status, 0);
   record = JSON.parse(fs.readFileSync(path.join(root, "installation.json"), "utf8"));
-  assert.equal(record.currentVersion, "1.1.1");
+  assert.equal(record.currentVersion, "1.2.1");
   assert.equal(record.previousVersion, pkgVersion);
   assert.ok(fs.existsSync(path.join(root, "versions", pkgVersion)), "previous version preserved");
-  assert.match(runLauncher(launcher).stdout, /1\.1\.1/);
+  assert.match(runLauncher(launcher).stdout, /1\.2\.1/);
 
   // Rollback reactivates previous without deleting anything.
   assert.equal(runCli(["update", "--rollback"], { env }).status, 0);
   assert.match(runLauncher(launcher).stdout, new RegExp(pkgVersion.replace(/\./g, "\\.")));
-  assert.ok(fs.existsSync(path.join(root, "versions", "1.1.1")), "rolled-back version still on disk");
+  assert.ok(fs.existsSync(path.join(root, "versions", "1.2.1")), "rolled-back version still on disk");
 
   // Uninstall without approval is refused; with approval removes only install root.
   const refused = runCli(["uninstall"], { env });
@@ -91,7 +91,7 @@ test("interrupted/corrupt staged install leaves the working installation untouch
   const goodInstall = runCli(["self-install", "--source", good], { env });
   assert.equal(goodInstall.status, 0, goodInstall.stdout + goodInstall.stderr);
   const before = fs.readFileSync(path.join(root, "installation.json"), "utf8");
-  const bad = makeStaged(path.join(base, "bad"), "1.1.2");
+  const bad = makeStaged(path.join(base, "bad"), "1.2.2");
   fs.writeFileSync(path.join(bad, "app", "dist", "cli.js"), "this is not valid javascript !!!");
   const res = runCli(["self-install", "--source", bad], { env });
   assert.notEqual(res.status, 0, "corrupt staged runtime must fail its smoke test");
@@ -108,11 +108,11 @@ test("update from a release archive verifies SHA-256 and rejects mismatches", (t
   const good = makeStaged(path.join(base, "good"));
   assert.equal(runCli(["self-install", "--source", good], { env }).status, 0);
 
-  // Build a v1.1.3 archive with system tar + SHA256SUMS.
-  const staged2 = makeStaged(path.join(base, "next"), "1.1.3");
+  // Build a v1.2.3 archive with system tar + SHA256SUMS.
+  const staged2 = makeStaged(path.join(base, "next"), "1.2.3");
   const archiveDir = path.join(base, "release");
   fs.mkdirSync(archiveDir, { recursive: true });
-  const archiveName = process.platform === "win32" ? "tutrex-1.1.3-windows-x64.zip" : "tutrex-1.1.3-linux-x64.tar.gz";
+  const archiveName = process.platform === "win32" ? "tutrex-1.2.3-windows-x64.zip" : "tutrex-1.2.3-linux-x64.tar.gz";
   const archivePath = path.join(archiveDir, archiveName);
   const tarArgs = process.platform === "win32"
     ? ["-a", "-cf", archivePath, "-C", path.dirname(staged2), path.basename(staged2)]
@@ -131,11 +131,11 @@ test("update from a release archive verifies SHA-256 and rejects mismatches", (t
   const rejected = runCli(["update", "apply", "--from-file", archivePath, "--checksums", badSums, "--approve"], { env });
   assert.notEqual(rejected.status, 0);
   let record = JSON.parse(fs.readFileSync(path.join(root, "installation.json"), "utf8"));
-  assert.notEqual(record.currentVersion, "1.1.3");
+  assert.notEqual(record.currentVersion, "1.2.3");
 
   // Correct checksum applies the update atomically.
   const applied = runCli(["update", "apply", "--from-file", archivePath, "--checksums", path.join(archiveDir, "SHA256SUMS"), "--approve"], { env });
   assert.equal(applied.status, 0, applied.stdout + applied.stderr);
   record = JSON.parse(fs.readFileSync(path.join(root, "installation.json"), "utf8"));
-  assert.equal(record.currentVersion, "1.1.3");
+  assert.equal(record.currentVersion, "1.2.3");
 });

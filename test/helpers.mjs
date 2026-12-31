@@ -20,6 +20,9 @@ export function testEnv(extra = {}) {
   const env = {
     ...process.env,
     TUTREX_HOME: home,
+    // Startup update notices stay OFF in tests (no real network); the
+    // self-update tests opt back in with TUTREX_NO_UPDATE_CHECK: "0".
+    TUTREX_NO_UPDATE_CHECK: "1",
     // Never let tests touch the developer's real global library/install
     // unless a test explicitly overrides the root (extra wins).
     TUTREX_LIBRARY_HOME: path.join(home, "skills-library"),

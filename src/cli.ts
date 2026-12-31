@@ -27,7 +27,7 @@ import {
   cmdSkillsList, cmdSkillsSearch, cmdSkillsCreate, cmdSkillsImport, cmdSkillsAdd,
   cmdSkillsValidate, cmdSkillsTest, cmdSkillsDiff, cmdSkillsUpdate, cmdSkillsRollback,
 } from "./commands/skills.js";
-import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdSelfUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
+import { cmdVersion, cmdEvalRun, cmdOpenCodeCheck, cmdOpenCodeGuide, cmdUpdate, cmdSelfUpdate, maybeAnnounceUpdate, cmdInstallInfo, cmdSelfInstall, cmdUninstall } from "./commands/system.js";
 import { cmdOutput } from "./commands/output.js";
 
 const ROOT_HELP = `TUTREX ${tutrexVersion()} — AI-Powered Pentesting & Learning Workspace
@@ -140,6 +140,7 @@ Product installation & updates (per-user; never touches PATH without --approve):
   update check [--repo <owner/repo>] [--json]   Report current vs latest release (repo defaults: --repo > TUTREX_REPO > package.json repository).
   update apply --from-file <archive> [--checksums <SHA256SUMS>] [--approve]
   update --rollback
+      Startup notice: installed clients check silently at most once a day for a newer release (short timeout, silent offline) and print one line to stderr when an update exists. Disable with TUTREX_NO_UPDATE_CHECK=1 or --no-update-check.
   install info [--json]
   self-install --source <staged-dir> [--modify-path --approve]
   uninstall --approve                Removes only the TUTREX install root (projects/skills preserved).
@@ -211,6 +212,9 @@ async function main(argv: string[]): Promise<number> {
   const ctx: CmdCtx = rest;
   const sub = (ctx.args[0] ?? "").toLowerCase();
   const tail: CmdCtx = { ...ctx, args: ctx.args.slice(1) };
+  // Startup update notice (stderr only; throttled/offline-silent; never
+  // breaks or delays the requested command beyond one short daily check).
+  await maybeAnnounceUpdate(ctx, commandKey);
 
   if (ctx.options.has("help") || argv.includes("-h") || argv.includes("--help")) {
     console.log(ROOT_HELP);

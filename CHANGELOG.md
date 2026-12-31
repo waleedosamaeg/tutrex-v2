@@ -2,6 +2,23 @@
 
 All notable changes to TUTREX are documented here.
 
+## [1.2.0] — 2026-12-31
+
+### Startup update notice
+
+- Installed clients now check silently for a newer release when a
+  normal command starts (including `tutrex init` workflow starts), at
+  most once every 24 hours, with a short timeout and completely
+  silent offline behaviour (failures are negatively cached so offline
+  runs are not slowed or spammed). When a newer release is known, one
+  line is printed to **stderr** (`Update available: TUTREX vX.Y.Z …
+  Run 'tutrex --update'`) so stdout/JSON output is never polluted.
+  The check is skipped for update/version/doctor/uninstall commands,
+  runs for per-user installations (or once a cache exists), and can be
+  disabled with `TUTREX_NO_UPDATE_CHECK=1` or `--no-update-check`.
+  `tutrex doctor` reports the cached check state, and explicit
+  `tutrex --update` refreshes the cache.
+
 ## [1.1.0] — 2026-12-31
 
 ### Self-update (`tutrex --update`)

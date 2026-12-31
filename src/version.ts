@@ -36,7 +36,7 @@ export function tutrexVersion(): string {
     const parsed = JSON.parse(fs.readFileSync(p, "utf8")) as { version?: string };
     if (typeof parsed.version === "string" && parsed.version.length > 0) return parsed.version;
   } catch { /* fall through */ }
-  return "1.1.0";
+  return "1.2.0";
 }
 
 /** Compare dotted versions; returns -1/0/1. */

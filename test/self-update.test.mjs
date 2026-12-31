@@ -5,8 +5,8 @@ import * as http from "node:http";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { REPO_ROOT, tmpRoot, testEnv, runCli, runCliAsync } from "./helpers.mjs";
-import { planSelfUpdate, repositorySlugFromPackageJson } from "../dist/install.js";
+import { REPO_ROOT, tmpRoot, testEnv, runCli, runCliAsync, makeProject } from "./helpers.mjs";
+import { planSelfUpdate, repositorySlugFromPackageJson, maybeUpdateNotice, readUpdateNoticeCache, writeUpdateNoticeCache } from "../dist/install.js";
 
 function copyTree(src, dest) {
   fs.mkdirSync(dest, { recursive: true });
@@ -83,6 +83,79 @@ test("planSelfUpdate picks the platform archive + SHA256SUMS and refuses unverif
 
 test("default updates repository comes from package.json repository field", () => {
   assert.equal(repositorySlugFromPackageJson(), "waleedosamaeg/tutrex-v2");
+});
+
+test("maybeUpdateNotice: one fetch per interval, cached result, silent offline with negative cache", async (t) => {
+  const base = tmpRoot("tutrex-notice-unit-");
+  t.after(() => { try { fs.rmSync(base, { recursive: true, force: true }); } catch {} });
+  const cachePath = path.join(base, "update-check.json");
+  const now = Date.parse("2026-12-31T00:00:00.000Z");
+  let calls = 0;
+  const okFetch = async () => { calls++; return { tag_name: "v9.9.9" }; };
+  const n1 = await maybeUpdateNotice({ repo: "test/repo", currentVersion: "1.1.0", cachePath, fetchLatest: okFetch, now });
+  assert.equal(n1.latestVersion, "9.9.9");
+  assert.equal(n1.cached, false);
+  assert.equal(calls, 1);
+  const n2 = await maybeUpdateNotice({ repo: "test/repo", currentVersion: "1.1.0", cachePath, fetchLatest: okFetch, now: now + 1000 });
+  assert.equal(n2.cached, true);
+  assert.equal(calls, 1, "fresh cache must not refetch");
+  const n3 = await maybeUpdateNotice({ repo: "test/repo", currentVersion: "9.9.9", cachePath, fetchLatest: okFetch, now: now + 2000 });
+  assert.equal(n3, null, "up-to-date stays silent");
+
+  // Offline: failure is negatively cached (no retry storm), result null.
+  const cache2 = path.join(base, "offline.json");
+  let failCalls = 0;
+  const failFetch = async () => { failCalls++; throw new Error("ECONNREFUSED"); };
+  assert.equal(await maybeUpdateNotice({ repo: "test/repo", currentVersion: "1.1.0", cachePath: cache2, fetchLatest: failFetch, now }), null);
+  assert.equal(readUpdateNoticeCache(cache2).status, "unreachable");
+  assert.equal(await maybeUpdateNotice({ repo: "test/repo", currentVersion: "1.1.0", cachePath: cache2, fetchLatest: failFetch, now: now + 1000 }), null);
+  assert.equal(failCalls, 1, "offline failure must be throttled by the negative cache");
+
+  // Stale known-newer cache still warns when a refresh fails (offline).
+  const cache3 = path.join(base, "stale.json");
+  writeUpdateNoticeCache(cache3, { schemaVersion: 1, repo: "test/repo", checkedAt: new Date(now - 48 * 3600 * 1000).toISOString(), latestVersion: "9.9.9", status: "ok" });
+  const stale = await maybeUpdateNotice({ repo: "test/repo", currentVersion: "1.1.0", cachePath: cache3, fetchLatest: failFetch, now });
+  assert.equal(stale.latestVersion, "9.9.9");
+  assert.equal(stale.cached, true);
+});
+
+test("startup notice end-to-end: stderr-only warning, throttled, opt-out respected, doctor reports it", async (t) => {
+  const project = makeProject(t);
+  let hits = 0;
+  const server = http.createServer((req, res) => {
+    if (req.url === "/repos/test/repo/releases/latest") {
+      hits++;
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ tag_name: "v9.9.9", name: "v9.9.9", body: "", assets: [] }));
+      return;
+    }
+    res.writeHead(404); res.end("nope");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const env = { ...project.env, TUTREX_GITHUB_API_BASE: base, TUTREX_NO_UPDATE_CHECK: "0", TUTREX_UPDATE_CHECK_FORCE: "1", TUTREX_REPO: "test/repo" };
+
+  // Async runner required: the server lives in this process (spawnSync deadlock).
+  const json = await runCliAsync(["status", "--json"], { cwd: project.projectDir, env });
+  assert.equal(json.status, 0, json.stdout + json.stderr);
+  assert.doesNotMatch(json.stdout, /Update available/, "stdout JSON must stay clean");
+  assert.ok(JSON.parse(json.stdout), "stdout is still valid JSON");
+  assert.match(json.stderr, /Update available: TUTREX v9\.9\.9/);
+  assert.equal(hits, 1);
+
+  const again = await runCliAsync(["status"], { cwd: project.projectDir, env });
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(again.stderr, /Update available/);
+  assert.equal(hits, 1, "second run within the interval must use the cache, not the network");
+
+  const off = await runCliAsync(["status"], { cwd: project.projectDir, env: { ...env, TUTREX_NO_UPDATE_CHECK: "1" } });
+  assert.equal(off.status, 0, off.stdout + off.stderr);
+  assert.doesNotMatch(off.stderr, /Update available/, "opt-out silences the notice");
+
+  const doctor = runCli(["doctor"], { cwd: project.projectDir, env });
+  assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
+  assert.match(doctor.stdout, /update available: TUTREX v9\.9\.9/);
 });
 
 test("tutrex --update end-to-end against a local release server: check, tampered sums refused, verified update, rollback", async (t) => {

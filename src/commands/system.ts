@@ -11,6 +11,7 @@ import {
   installFromStaged, rollbackInstall, uninstallInstall, extractArchive,
   findStagedRoot, verifyArchiveChecksum, readInstallationRecord, checkLatestRelease,
   planUserPathChange, planSelfUpdate, downloadReleaseFile, repositorySlugFromPackageJson,
+  maybeUpdateNotice, formatUpdateNotice, updateCheckCachePath, readUpdateNoticeCache, writeUpdateNoticeCache,
 } from "../install.js";
 import { sha256File } from "../atomic.js";
 
@@ -83,12 +84,40 @@ function removeTreeBestEffort(dir: string): void {
  * test inside installFromStaged; previous version preserved).
  * Nothing is installed from an unverified archive.
  */
+const UPDATE_NOTICE_SKIP_COMMANDS = new Set(["update", "version", "uninstall", "selfinstall", "self-install", "install", "doctor"]);
+
+/**
+ * Startup update notice (called by cli.ts before normal commands):
+ * silently checks at most once per day when this is a per-user
+ * installation (or a cache already exists / TUTREX_UPDATE_CHECK_FORCE=1),
+ * and prints one line to STDERR when a newer release is known — stdout
+ * (incl. --json) is never touched. Offline, opted out
+ * (TUTREX_NO_UPDATE_CHECK=1 / --no-update-check), or any failure:
+ * completely silent and never blocks or breaks the actual command.
+ */
+export async function maybeAnnounceUpdate(ctx: CmdCtx, commandKey: string): Promise<void> {
+  try {
+    if (UPDATE_NOTICE_SKIP_COMMANDS.has(commandKey)) return;
+    if (process.env.TUTREX_NO_UPDATE_CHECK === "1" || has(ctx, "no-update-check")) return;
+    const cachePath = updateCheckCachePath();
+    const forced = process.env.TUTREX_UPDATE_CHECK_FORCE === "1";
+    if (!forced && !fs.existsSync(cachePath) && !readInstallationRecord()) return;
+    const notice = await maybeUpdateNotice({ cachePath });
+    if (notice) console.error(formatUpdateNotice(notice));
+  } catch { /* the notice must never break the requested command */ }
+}
+
 export async function cmdSelfUpdate(ctx: CmdCtx): Promise<void> {
   const repo = defaultUpdateRepo(ctx);
   const platform = detectPlatform({ checkOpenCode: false });
   const target = platform.releaseTarget;
   const current = tutrexVersion();
   const latest = await checkLatestRelease(repo);
+  // Refresh the startup-notice cache from this explicit check.
+  writeUpdateNoticeCache(updateCheckCachePath(), {
+    schemaVersion: 1, repo, checkedAt: new Date().toISOString(),
+    latestVersion: String(latest.tag_name ?? "").replace(/^v/, "") || current, status: "ok",
+  });
   const tag = String(latest.tag_name ?? "(unknown)");
   const assets = (latest.assets as Array<Record<string, unknown>>) ?? [];
   const plan = planSelfUpdate({ currentVersion: current, latestTag: tag, assets: assets as never, target });

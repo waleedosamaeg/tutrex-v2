@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { TutrexError, nowIso } from "./errors.js";
 import { atomicWriteFile, sha256File, writeJsonFile } from "./atomic.js";
-import { installRoot, homeDir, packageRoot } from "./paths.js";
+import { installRoot, homeDir, packageRoot, userDataRoot } from "./paths.js";
 import { runCaptureSync } from "./run.js";
 import { tutrexVersion, compareVersions } from "./version.js";
 
@@ -296,10 +296,13 @@ export function planUserPathChange(opts: { binDir: string; platform?: string; en
   return { modified: false, description, plan };
 }
 
-export async function checkLatestRelease(repo: string, apiBase?: string): Promise<Record<string, unknown>> {
+export async function checkLatestRelease(repo: string, apiBase?: string, timeoutMs?: number): Promise<Record<string, unknown>> {
   const base = (apiBase ?? process.env.TUTREX_GITHUB_API_BASE ?? "https://api.github.com").replace(/\/+$/, "");
   const url = `${base}/repos/${repo}/releases/latest`;
-  const res = await fetch(url, { headers: { "User-Agent": "tutrex", Accept: "application/vnd.github+json" } });
+  const res = await fetch(url, {
+    headers: { "User-Agent": "tutrex", Accept: "application/vnd.github+json" },
+    ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+  });
   if (!res.ok) throw new TutrexError(`update check failed: HTTP ${res.status} from ${url}`, "E_NETWORK");
   return (await res.json()) as Record<string, unknown>;
 }
@@ -394,4 +397,98 @@ export async function downloadReleaseFile(url: string, dest: string): Promise<{ 
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.writeFileSync(dest, buf);
   return { dest, bytes: buf.byteLength };
+}
+
+// ---------------------------------------------------------------------------
+// Startup update notice: checked at most once per interval, silent offline.
+// ---------------------------------------------------------------------------
+
+export const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+export interface UpdateNoticeCache {
+  schemaVersion: 1;
+  repo: string;
+  checkedAt: string;
+  latestVersion: string;
+  status: "ok" | "unreachable";
+}
+
+export interface UpdateNotice {
+  currentVersion: string;
+  latestVersion: string;
+  repo: string;
+  checkedAt: string;
+  cached: boolean;
+}
+
+export function updateCheckCachePath(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(userDataRoot(env), "update-check.json");
+}
+
+export function readUpdateNoticeCache(cachePath: string): UpdateNoticeCache | null {
+  try {
+    const raw = JSON.parse(fs.readFileSync(cachePath, "utf8")) as Partial<UpdateNoticeCache>;
+    if (raw.schemaVersion !== 1 || typeof raw.repo !== "string" || typeof raw.checkedAt !== "string" || typeof raw.latestVersion !== "string") return null;
+    if (Number.isNaN(Date.parse(raw.checkedAt))) return null;
+    return { schemaVersion: 1, repo: raw.repo, checkedAt: raw.checkedAt, latestVersion: raw.latestVersion, status: raw.status === "unreachable" ? "unreachable" : "ok" };
+  } catch {
+    return null;
+  }
+}
+
+export function writeUpdateNoticeCache(cachePath: string, cache: UpdateNoticeCache): void {
+  try {
+    atomicWriteFile(cachePath, JSON.stringify(cache, null, 2) + "\n");
+  } catch { /* cache is best-effort; a read-only home must never break commands */ }
+}
+
+export function formatUpdateNotice(notice: UpdateNotice): string {
+  return `Update available: TUTREX v${notice.latestVersion} is out (you have v${notice.currentVersion}). Run \`tutrex --update\` to upgrade. (checked ${notice.checkedAt}${notice.cached ? ", cached" : ""})`;
+}
+
+/**
+ * Decide whether to warn about a newer release. Fresh cache (< interval)
+ * is used without network. A stale/missing cache triggers one short
+ * fetch; failures write a negative cache entry so offline runs do not
+ * retry (or warn) on every invocation, and fall back to any stale
+ * known-newer version. Returns null when there is nothing to announce.
+ * Never throws for network/cache problems.
+ */
+export async function maybeUpdateNotice(opts: {
+  repo?: string;
+  currentVersion?: string;
+  cachePath?: string;
+  now?: number;
+  intervalMs?: number;
+  timeoutMs?: number;
+  fetchLatest?: (repo: string, timeoutMs?: number) => Promise<Record<string, unknown>>;
+}): Promise<UpdateNotice | null> {
+  const repo = opts.repo ?? process.env.TUTREX_REPO ?? repositorySlugFromPackageJson();
+  if (!repo) return null;
+  const current = opts.currentVersion ?? tutrexVersion();
+  const now = opts.now ?? Date.now();
+  const interval = opts.intervalMs ?? UPDATE_CHECK_INTERVAL_MS;
+  const cachePath = opts.cachePath ?? updateCheckCachePath();
+  const cache = readUpdateNoticeCache(cachePath);
+  const fresh = cache !== null && cache.repo === repo && now - Date.parse(cache.checkedAt) < interval;
+  const noticeFor = (latestVersion: string, checkedAt: string, cached: boolean): UpdateNotice | null =>
+    compareVersions(latestVersion, current) > 0 ? { currentVersion: current, latestVersion, repo, checkedAt, cached } : null;
+  if (fresh && cache) return noticeFor(cache.latestVersion, cache.checkedAt, true);
+  const fetchLatest = opts.fetchLatest ?? ((r: string, t?: number) => checkLatestRelease(r, undefined, t));
+  try {
+    const latest = await fetchLatest(repo, opts.timeoutMs ?? 2500);
+    const tag = String(latest.tag_name ?? "").replace(/^v/, "");
+    if (!tag) throw new TutrexError("latest release payload has no tag_name", "E_NETWORK");
+    const checkedAt = new Date(now).toISOString();
+    writeUpdateNoticeCache(cachePath, { schemaVersion: 1, repo, checkedAt, latestVersion: tag, status: "ok" });
+    return noticeFor(tag, checkedAt, false);
+  } catch {
+    // Offline/timeout/bad payload: remember the attempt (throttles retries
+    // for a full interval) and fall back to stale knowledge, if any.
+    const fallbackVersion = cache && cache.repo === repo ? cache.latestVersion : current;
+    writeUpdateNoticeCache(cachePath, {
+      schemaVersion: 1, repo, checkedAt: new Date(now).toISOString(), latestVersion: fallbackVersion, status: "unreachable",
+    });
+    return cache && cache.repo === repo ? noticeFor(cache.latestVersion, cache.checkedAt, true) : null;
+  }
 }
