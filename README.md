@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo-readme.png" alt="TUTREX — Pentesting & Learning Workspace" width="720">
+</p>
+
 # TUTREX
 
 **AI-Powered Pentesting & Learning Workspace** — a cross-platform CLI that
