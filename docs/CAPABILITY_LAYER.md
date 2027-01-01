@@ -1,17 +1,15 @@
-# Capability Layer — Design Proposal (Recon Depth, Datasets, Services, Harness)
+# Capability Layer — Implementation Status & Design Record (Recon Depth, Datasets, Services, Harness)
 
-Status: **DESIGN ONLY — approved direction, implementation not started**
-(2026-12-31). This document records the developed version of two maintainer
-suggestions and the choices made on them. No code, catalog entries, skills,
-or templates change as part of this design; implementation follows the
-phases in §7 after the then-current work is committed (see Coordination
-note in §9). A follow-up strengthening review (§11) was adopted in full
-the same day; §11 supersedes earlier broader wording where they conflict.
-**Phase A (expanded, §11.14) is implemented** on branch
-`feat/capability-layer-phase-a` (unreleased; see §11.15), **Phase B is
-implemented** on the same branch (§11.16), and **Phase C is implemented**
-(§11.17). The former §11.11 follow-ups were reclassified 2027-01-01
-(§11.18) and are no longer planned milestones.
+Status: **Phases A–C implemented and shipped in v1.4.0.** This document
+began as a design proposal (2026-12-31) and remains the design record:
+§§1–11 record the decisions, and §§11.15–11.17 are the phase-implementation
+status notes as written at the time (their "unreleased"/branch wording is
+now historical). A follow-up strengthening review (§11) was adopted in
+full the same day; §11 supersedes earlier broader wording where they
+conflict. The former §11.11 follow-ups were reclassified 2027-01-01
+(§11.18): Docker execution is cancelled/deferred indefinitely, WSL/Kali
+support is detection-only (execution on demand), and the eval corpus
+grows incrementally. None of those gates a release.
 
 ## 1. Origin (the two suggestions, developed)
 

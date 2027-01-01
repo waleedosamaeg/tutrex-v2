@@ -6,7 +6,12 @@ by CI (or locally, where noted) and passed the bundled-runtime smoke test
 from PATH. Anything not listed as advertised is unsupported — do not claim
 it works.
 
-## Advertised at v1.0.0
+## Advertised platforms
+
+Evidence base: the v1.0.0 CI run below. Later releases must re-verify
+their own archives in CI before any platform is (re-)advertised for that
+release; this table records the platforms proven by that run, not a
+blanket claim about every future/unreleased build.
 
 CI run [52974095830](https://github.com/waleedosamaeg/tutrex-v2/actions/runs/52974095830)
 (commit `5319629`, 2026-12-31): all 6 test jobs (Windows/Linux/macOS ×
@@ -20,7 +25,7 @@ with system Node removed from PATH) passed.
 | Linux ARM64 | **Advertised** | CI package+smoke PASS on `ubuntu-24.04-arm` (run above). |
 | macOS ARM64 | **Advertised** | CI package+smoke PASS on `macos-latest` (run above). |
 
-## Not supported in v1
+## Not supported
 
 | Target | Reason |
 | --- | --- |

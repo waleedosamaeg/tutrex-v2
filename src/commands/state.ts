@@ -337,7 +337,13 @@ export function cmdScopeAddRemove(ctx: CmdCtx, mode: "add" | "remove"): void {
       const type = opt(ctx, "type");
       let classified;
       try { classified = classifyTarget(target); } catch (e) { throw e; }
-      const kind = type === "subdomains" ? "subdomains" : type === "exact" ? "exact" : type === "ip" ? "ip" : type === "cidr" ? "cidr" : classified.kind;
+      if (type !== undefined && !["exact", "subdomains", "ip", "cidr"].includes(type)) {
+        throw new TutrexError(`--type must be exact|subdomains|ip|cidr`, "E_USAGE", EXIT.USAGE);
+      }
+      if (type !== undefined && type !== classified.kind) {
+        throw new TutrexError(`--type "${type}" does not match classified kind "${classified.kind}" for "${target}" (use "*.example.com" for subdomains, an IP literal for ip, a CIDR for cidr)`, "E_USAGE", EXIT.USAGE);
+      }
+      const kind = classified.kind;
       const rule = { target, normalized: classified.normalized, kind, note: opt(ctx, "note") };
       if (!list.some((r) => r.normalized === rule.normalized && r.kind === rule.kind)) list.push(rule);
       console.log(`Added ${kind} rule "${target}" to ${area}. Note: adding to "authorized" does not grant authorization unless authorization.status is already "granted".`);

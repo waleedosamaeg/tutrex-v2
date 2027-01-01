@@ -4,6 +4,42 @@ All notable changes to TUTREX are documented here.
 
 ## [Unreleased]
 
+### Security hardening (scope parser, execution, budgets, approvals, redaction)
+
+- **Strict canonical scope parsing** (`src/scope.ts`): IPv4 acceptance no
+  longer relies on a tautological check — canonical dotted-decimal only,
+  cross-checked with `node:net`. Noncanonical numeric forms (octal/hex/
+  integer/short IPv4, in bare *and* URL form) are rejected instead of being
+  reinterpreted differently by different parsers; bracketed IPv6 URLs and
+  dotted IPv4-mapped IPv6 now parse correctly; IPv4-mapped addresses match
+  their IPv4 form for exact/CIDR rules; CIDR prefixes reject `24.0`/`+24`/
+  `0x18`/`024`; IDNA hosts normalize to punycode in bare and URL form;
+  explicit rule `type:` must agree with the classified kind. New
+  `test/scope-parser.test.mjs` regression suite.
+- **Execution safety** (`src/run.ts`, WSL probes, self-update download):
+  async capture is output-bounded with a `truncated` flag; timeouts
+  escalate to SIGKILL; Windows `.cmd`/`.bat` routing refuses `%`, `"`, and
+  control characters in arguments; WSL probe tokens can no longer smuggle
+  shell metacharacters; release downloads are streamed under a hard size
+  bound with a timeout; the Unix installer escapes the shell-rc PATH line.
+- **Budgets & approvals** (`src/state/store.ts`, migration v4): budget
+  consumption is one conditional atomic UPDATE (positive-integer amounts
+  only — no negative "refunds"); re-ingesting identical metered provider
+  output does not double-charge; approvals may bind to a scope hash, are
+  session-scoped fail-closed, and scope-bound approvals are revoked
+  (audit-preserved) when `scope.yaml` changes.
+- **Redaction** (`src/redact.ts`): JSON credential fields, URL userinfo
+  passwords, presigned-URL signatures, and `sk-`/`xoxb-`/`glpat-`/`AIza`
+  token formats are redacted; structured values under secret-named keys
+  are redacted whole.
+- **Capability readiness**: a present-but-unverified executable/dataset is
+  planned as `unverified`, never `ready` (external services keep their
+  documented env-presence ceiling, gated by opt-in + budget).
+- Docs synchronized: README/PLATFORM_SUPPORT/INSTALLATION version
+  references, ARCHITECTURE test count and execution-boundary limits,
+  CAPABILITY_LAYER status (Phases A–C shipped in 1.4.0), and
+  SECURITY_AND_SCOPE strict-parsing/network-boundary sections.
+
 ### Completion semantics (workspace templates)
 
 - Generated workspaces now codify the maintainer rule: a task/session

@@ -41,7 +41,9 @@ export function ensureScopeFresh(ctx: ProjectContext): ScopeConfig {
     ctx.store.transaction(() => {
       ctx.store.putDoc("scope", scope);
       ctx.store.setMeta("scope_hash", hash);
-      ctx.store.recordEventTx("ScopeUpdated", { authorized: scope.authorized.length, excluded: scope.excluded.length, authorizationStatus: scope.authorization.status });
+      // Approvals granted against the previous scope no longer apply.
+      const revokedApprovals = ctx.store.revokeStaleApprovals(hash);
+      ctx.store.recordEventTx("ScopeUpdated", { authorized: scope.authorized.length, excluded: scope.excluded.length, authorizationStatus: scope.authorization.status, revokedApprovals });
     });
     // A scope change can invalidate pending work: surface tasks on newly-unauthorized assets.
     ctx.scope = scope;

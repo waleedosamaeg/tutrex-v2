@@ -214,6 +214,13 @@ export function buildCapabilityPlan(input: CapabilityPlanInput): CapabilityPlan 
     } else if (found && entry.status.health === "degraded") {
       status = "degraded";
       notes.push(`recorded health is degraded${entry.status.lastError ? `: ${entry.status.lastError}` : ""} — fix or update before relying on it`);
+    } else if (found && entry.status.health === "present-unverified" && item.kind !== "external-service") {
+      // Presence is not readiness: an executable/dataset whose verification
+      // has not passed is reported unverified, never "ready". External
+      // services are the documented exception — env presence is their
+      // verification ceiling, and opt-in + budget gates above/below apply.
+      status = "unverified";
+      notes.push(`present but not verified (health present-unverified) — run \`tutrex tools verify ${def.id}\` before relying on it`);
     } else if (found) {
       status = "ready";
     } else if (entry.status.state === "unknown") {

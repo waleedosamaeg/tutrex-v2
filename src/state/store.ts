@@ -162,6 +162,12 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_finding_links_to ON finding_links(to_finding);
   CREATE INDEX IF NOT EXISTS idx_finding_links_status ON finding_links(status);
   `,
+  // v4: approvals may be bound to the scope hash they were granted against,
+  // so a later scope edit invalidates approvals for the old scope (audit rows
+  // are kept, flipped to revoked — never deleted).
+  `
+  ALTER TABLE approvals ADD COLUMN scope_hash TEXT;
+  `,
 ];
 
 function parseJson<T>(text: string, fallback: T): T {
@@ -676,11 +682,11 @@ export class Store {
   }
 
   // ---- approvals -----------------------------------------------------------
-  createApproval(input: { action: string; resource: string; sessionId?: string; taskId?: string; expiresAt?: string }): string {
+  createApproval(input: { action: string; resource: string; sessionId?: string; taskId?: string; expiresAt?: string; scopeHash?: string }): string {
     const id = newId("apr");
     this.db.prepare(
-      "INSERT INTO approvals(approval_id,session_id,task_id,action,resource,status,requested_at,expires_at) VALUES(?,?,?,?,?,'pending',?,?)",
-    ).run(id, input.sessionId ?? null, input.taskId ?? null, input.action, input.resource, nowIso(), input.expiresAt ?? null);
+      "INSERT INTO approvals(approval_id,session_id,task_id,action,resource,status,requested_at,expires_at,scope_hash) VALUES(?,?,?,?,?,'pending',?,?,?)",
+    ).run(id, input.sessionId ?? null, input.taskId ?? null, input.action, input.resource, nowIso(), input.expiresAt ?? null, input.scopeHash ?? null);
     return id;
   }
 
@@ -689,11 +695,28 @@ export class Store {
       .run(decision, grantedBy, nowIso(), approvalId);
   }
 
-  hasApproval(action: string, resource: string, sessionId?: string | null): boolean {
+  /**
+   * Session-scoped approvals only ever satisfy the session they were granted
+   * to (an omitted sessionId no longer matches them). When scopeHash is
+   * given, the approval must have been granted against exactly that scope;
+   * unbound (legacy) approvals do not satisfy a scoped check.
+   */
+  hasApproval(action: string, resource: string, sessionId?: string | null, scopeHash?: string): boolean {
     const rows = this.db.prepare(
-      "SELECT status,expires_at,session_id FROM approvals WHERE action=? AND resource=? AND status='granted' ORDER BY decided_at DESC",
-    ).all(action, resource) as Array<{ expires_at: string | null; session_id: string | null }>;
-    return rows.some((r) => (!r.session_id || !sessionId || r.session_id === sessionId) && (!r.expires_at || new Date(r.expires_at) > new Date()));
+      "SELECT status,expires_at,session_id,scope_hash FROM approvals WHERE action=? AND resource=? AND status='granted' ORDER BY decided_at DESC",
+    ).all(action, resource) as Array<{ expires_at: string | null; session_id: string | null; scope_hash: string | null }>;
+    return rows.some((r) =>
+      (!r.session_id || r.session_id === sessionId) &&
+      (scopeHash === undefined || r.scope_hash === scopeHash) &&
+      (!r.expires_at || new Date(r.expires_at) > new Date()));
+  }
+
+  /** Revoke granted approvals bound to any scope other than the current one. Returns the count flipped (rows are kept for audit). */
+  revokeStaleApprovals(currentScopeHash: string): number {
+    const info = this.db.prepare(
+      "UPDATE approvals SET status='revoked', decided_at=? WHERE status='granted' AND scope_hash IS NOT NULL AND scope_hash<>?",
+    ).run(nowIso(), currentScopeHash);
+    return Number(info.changes);
   }
 
   /** Latest decision for an action+resource (opt-in/opt-out semantics need recency, not any-ever-granted). */
@@ -706,20 +729,31 @@ export class Store {
 
   // ---- budgets / stop --------------------------------------------------------
   setBudget(key: string, limit: number): void {
+    if (!Number.isInteger(limit) || limit < 0) {
+      throw new TutrexError(`budget limit must be a non-negative integer, got ${limit}`, "E_VALIDATION");
+    }
     this.db.prepare("INSERT INTO budgets(key,limit_value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET limit_value=excluded.limit_value")
-      .run(key, Math.trunc(limit));
+      .run(key, limit);
   }
 
   consumeBudget(key: string, amount = 1): { used: number; limit: number } {
+    // A negative or fractional amount must never become a refund or a
+    // fractional charge against a shared project budget.
+    if (!Number.isInteger(amount) || amount <= 0) {
+      throw new TutrexError(`budget amount must be a positive integer, got ${amount}`, "E_VALIDATION");
+    }
     return this.transaction(() => {
+      // Single conditional UPDATE: concurrent sessions/processes cannot
+      // collectively overspend even under interleaved execution.
+      const info = this.db.prepare(
+        "UPDATE budgets SET used_value=used_value+? WHERE key=? AND used_value+?<=limit_value",
+      ).run(amount, key, amount);
       const row = this.db.prepare("SELECT limit_value,used_value FROM budgets WHERE key = ?").get(key) as { limit_value: number; used_value: number } | undefined;
       if (!row) throw new TutrexError(`no budget configured for "${key}"`, "E_VALIDATION");
-      const used = row.used_value + amount;
-      if (used > row.limit_value) {
-        throw new TutrexError(`budget "${key}" exceeded: ${used} > ${row.limit_value}`, "E_BUDGET", EXIT.CONFLICT);
+      if (Number(info.changes) === 0) {
+        throw new TutrexError(`budget "${key}" exceeded: ${row.used_value + amount} > ${row.limit_value}`, "E_BUDGET", EXIT.CONFLICT);
       }
-      this.db.prepare("UPDATE budgets SET used_value=? WHERE key=?").run(used, key);
-      return { used, limit: row.limit_value };
+      return { used: row.used_value, limit: row.limit_value };
     });
   }
 

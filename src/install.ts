@@ -288,7 +288,11 @@ export function planUserPathChange(opts: { binDir: string; platform?: string; en
     fs.mkdirSync(path.dirname(rcPath), { recursive: true });
     const existing = fs.existsSync(rcPath) ? fs.readFileSync(rcPath, "utf8") : "";
     if (!existing.includes(opts.binDir)) {
-      const block = `\n# TUTREX (added by tutrex installer)\nexport PATH="${opts.binDir}:$PATH"\n`;
+      // The rc line is later sourced by a shell: escape everything that
+      // stays special inside double quotes so a crafted directory name
+      // ($(...) / backticks) cannot execute when the shell starts.
+      const esc = opts.binDir.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`");
+      const block = `\n# TUTREX (added by tutrex installer)\nexport PATH="${esc}:$PATH"\n`;
       atomicWriteFile(rcPath, existing + block);
     }
     return { modified: true, description, plan };
@@ -389,12 +393,42 @@ export function planSelfUpdate(input: {
   return plan;
 }
 
-/** Download one release asset to a local file. Caller verifies SHA-256 afterwards. */
-export async function downloadReleaseFile(url: string, dest: string): Promise<{ dest: string; bytes: number }> {
-  const res = await fetch(url, { headers: { "User-Agent": "tutrex" }, redirect: "follow" });
+/** Download one release asset to a local file, streamed with a hard size bound. Caller verifies SHA-256 afterwards. */
+export async function downloadReleaseFile(
+  url: string,
+  dest: string,
+  opts: { maxBytes?: number; timeoutMs?: number } = {},
+): Promise<{ dest: string; bytes: number }> {
+  const maxBytes = opts.maxBytes ?? 512 * 1024 * 1024;
+  const res = await fetch(url, {
+    headers: { "User-Agent": "tutrex" },
+    redirect: "follow",
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 120_000),
+  });
   if (!res.ok) throw new TutrexError(`download failed: HTTP ${res.status} from ${url}`, "E_NETWORK");
-  const buf = Buffer.from(await res.arrayBuffer());
   fs.mkdirSync(path.dirname(dest), { recursive: true });
+  if (res.body) {
+    const reader = res.body.getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+        throw new TutrexError(`download from ${url} exceeded the ${maxBytes}-byte safety bound; refusing to continue`, "E_NETWORK");
+      }
+      chunks.push(Buffer.from(value));
+    }
+    const buf = Buffer.concat(chunks);
+    fs.writeFileSync(dest, buf);
+    return { dest, bytes: buf.byteLength };
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.byteLength > maxBytes) {
+    throw new TutrexError(`download from ${url} exceeded the ${maxBytes}-byte safety bound; refusing to continue`, "E_NETWORK");
+  }
   fs.writeFileSync(dest, buf);
   return { dest, bytes: buf.byteLength };
 }

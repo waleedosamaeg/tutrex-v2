@@ -12,7 +12,8 @@ separate approvals — TUTREX never conflates them.
    OS/architecture from the **advertised** list in `PLATFORM_SUPPORT.md`,
    plus `SHA256SUMS`.
 2. Verify the checksum:
-   - Windows (PowerShell): `(Get-FileHash .\tutrex-1.0.0-windows-x64.zip -Algorithm SHA256).Hash`
+   - Windows (PowerShell): `(Get-FileHash .\tutrex-<version>-windows-x64.zip -Algorithm SHA256).Hash`
+     (use the exact archive filename from the release you downloaded)
    - Linux/macOS: `sha256sum -c SHA256SUMS`
    Compare with the `SHA256SUMS` line for your archive. A mismatch means the
    download is corrupted or tampered with — stop and re-download.
@@ -39,7 +40,8 @@ separate approvals — TUTREX never conflates them.
    ```
 
 The bundled runtime is the pinned official Node.js from `runtime-pin.json`
-(v1.0.0: 26.15.1 LTS), checksum-verified at build time. The archive also
+(26.15.1 LTS at the v1.0.0 evidence run; always read the current pin from
+that file), checksum-verified at build time. The archive also
 carries `RELEASE-MANIFEST.json` with the upstream Node checksum and the
 signature-verification outcome for that build.
 

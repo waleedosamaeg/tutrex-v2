@@ -30,7 +30,7 @@ src/
                           sessions/tasks/locks/conflicts/approvals/budgets
   state/project.ts        project open/recovery, scope freshness, exports
   state/render.ts         CURRENT_STATUS / NEXT_ACTIONS rendering
-  scope.ts                scope model + exact/subdomain/IP/CIDR matching
+  scope.ts                scope model + strict canonical target parsing + exact/subdomain/IP/CIDR matching
   methodology.ts          deterministic next-best-action engine
   intel.ts                application map, hypotheses, coverage, findings gate,
                           capability vocabulary, finding links + suggestions
@@ -48,7 +48,7 @@ src/
   run.ts / atomic.ts / redact.ts / paths.ts / version.ts / yamlio.ts
 templates/workspace/      generated workspace (agents, commands, skills, plugin)
 scripts/                  package-release, smoke-release, sea-spike, installers
-test/                     node:test suite (104 tests)
+test/                     node:test suite (`npm test`; includes the scope-parser differential suite)
 docs/                     this documentation set
 ```
 
@@ -105,6 +105,54 @@ docs/                     this documentation set
   never treated as enforcement.
 - **Skills are copies, not symlinks** (portable on Windows/macOS without
   developer mode), versioned in the shared library with rollback.
+
+## Execution boundaries (honest limits)
+
+The `tutrex` CLI itself makes **no target-facing network connections**.
+Its only network use is product self-update (GitHub release API + archive
+download, with timeouts, a hard size bound, and SHA-256 verification) and
+local subprocess probes (tool version checks, approved installers).
+Recon/provider execution is delegated to the running Agent and external
+tools (curl, official CLIs, scanners, the harness browser), which the CLI
+does not drive. Consequences, stated plainly:
+
+- `tutrex scope check` is the reusable authorization gate, and the CLI
+  enforces it for everything the CLI itself executes — but the CLI cannot
+  enforce DNS resolution, redirect-by-redirect validation, or
+  DNS-rebinding resistance inside a tool the Agent runs. Those remain the
+  Agent/operator's responsibility under the same scope rules; see
+  `docs/SECURITY_AND_SCOPE.md`.
+- Provider budgets (Shodan/Censys/urlscan) are metered by TUTREX at
+  `recon ingest` time from Agent-reported consumption. TUTREX never calls
+  providers itself, so it cannot enforce provider-side quotas; the
+  planner's estimates and the ingest-time accounting are the control.
+- Process execution goes through `src/run.ts`: argv arrays, no shell,
+  timeouts, bounded capture. Windows `.cmd`/`.bat` routing refuses
+  arguments containing `%`, `"`, or control characters rather than
+  building an injectable `cmd.exe` line.
+- A capability is only ever reported `ready` after a recorded,
+  verification-passing check (external services: env presence + recorded
+  opt-in, which is their documented ceiling). Presence of an executable
+  alone reads `present-unverified`, never ready.
+
+## Future work (proposals, not implemented features)
+
+- **Local dashboard:** not implemented. The CLI's `--json` surfaces
+  (`status`, `resume`, `tools list`, `findings chains`, capabilities
+  status) are the intended API foundation. A future dashboard must bind
+  to loopback by default, require local authentication for any network
+  exposure, and serve only redacted data. Do not treat any mockup as a
+  feature.
+- **Docker execution:** cancelled by maintainer decision D6
+  (`docs/CAPABILITY_LAYER.md` §11.18). The `docker` capability location
+  is declared-only detection; there is no Docker adapter. The execution
+  contract a future adapter must satisfy is the one `src/run.ts` already
+  provides: argv-only execution, timeout, bounded output, and recorded
+  metadata (command, exit code, duration, truncation).
+- **Community Skills:** user-supplied Skills are local, checksum-tracked
+  copies installed only through the approval-gated lifecycle; there is
+  no remote marketplace and no automatic code execution from a Skill
+  beyond what generated-workspace permissions explicitly allow.
 
 ## Testing strategy
 

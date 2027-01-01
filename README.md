@@ -62,7 +62,9 @@ manual, AI-assisted via `INSTALL_FOR_AGENT.md`).
   derived `CURRENT_STATUS.md`, checkpoints, and a context-recovery protocol.
 - Methodology planning with completion criteria and a deterministic
   next-best-action engine (`tutrex plan next`, `/next`).
-- Real scope enforcement: exact/subdomain/IP/CIDR matching (excludes win),
+- Real scope enforcement: exact/subdomain/IP/CIDR matching (excludes win)
+  over strict canonical target parsing (noncanonical numeric IP forms such
+  as `0177.0.0.1` or `2130706433` are rejected, never reinterpreted),
   authorization required before active testing, shared request budgets.
 - Multi-session coordination: safe parallel sessions, conflict detection,
   leases with reconciliation, handoffs — tested with real parallel processes.
@@ -113,9 +115,10 @@ Full reference: `docs/CLI_REFERENCE.md`. Architecture: `docs/ARCHITECTURE.md`.
 
 ## Status
 
-TUTREX v1.0.0. Windows x64 release archives are built and clean-room smoke
-tested; other platforms are CI-configured and advertised only after passing
-CI (see `docs/PLATFORM_SUPPORT.md`). No automatic scans, no silent installs,
+Current version: **1.4.0** (`package.json`; see `CHANGELOG.md` for the
+release history). Each advertised platform's release archive is built and
+clean-room smoke tested in CI and advertised only after passing (evidence
+in `docs/PLATFORM_SUPPORT.md`). No automatic scans, no silent installs,
 no hardcoded models, no cloud anything — the CLI and workspaces are local.
 
 The original GitHub Pages placeholder site for this repository is preserved

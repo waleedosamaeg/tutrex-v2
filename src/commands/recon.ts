@@ -32,6 +32,8 @@ interface ReconRunRecord {
   notes?: string[];
   /** Metered units recorded against service:<source>:queries (Phase C). */
   unitsSpent?: number;
+  /** True when this exact output (same source+query+file bytes) was already charged once; no second charge was made. */
+  duplicateNoCharge?: boolean;
   budgetKey?: string;
   budgetRemainingAfter?: number;
   /** How the output was obtained (curl|shodan-cli|browser|file|...), provenance only. */
@@ -155,6 +157,7 @@ export function cmdReconIngest(ctx: CmdCtx): void {
     let unitsSpent: number | undefined;
     let budgetKey: string | undefined;
     let budgetRemainingAfter: number | undefined;
+    let duplicateNoCharge = false;
     if (units > 0) {
       const entry = loadProjectTools(p.projectDir).entries.find((e) => e.id === source);
       if (!entry || entry.kind !== "external-service") {
@@ -164,10 +167,19 @@ export function cmdReconIngest(ctx: CmdCtx): void {
         throw new TutrexError(`service "${source}" has no recorded opt-in in this project; run \`tutrex capabilities optin ${source}\` first (env presence alone never enables it). Nothing was consumed or ingested.`, "E_APPROVAL_REQUIRED", EXIT.APPROVAL_REQUIRED);
       }
       budgetKey = `service:${source}:queries`;
+      // Charging is idempotent per exact output: re-ingesting the same file
+      // bytes for the same source+query (e.g. --force after a TTL skip) must
+      // not charge the shared budget a second time for one provider result.
+      const alreadyCharged = runs.find((r) => r.source === source && r.queryHash === queryHash && r.rawSha256 === rawSha256 && (r.unitsSpent ?? 0) > 0);
+      if (alreadyCharged) {
+        duplicateNoCharge = true;
+      }
       try {
-        const consumed = p.store.consumeBudget(budgetKey, units);
-        unitsSpent = units;
-        budgetRemainingAfter = consumed.limit - consumed.used;
+        if (!alreadyCharged) {
+          const consumed = p.store.consumeBudget(budgetKey, units);
+          unitsSpent = units;
+          budgetRemainingAfter = consumed.limit - consumed.used;
+        }
       } catch (e) {
         if ((e as { code?: string }).code === "E_VALIDATION") {
           throw new TutrexError(`no budget configured for "${budgetKey}"; set one first (tutrex sessions budget set ${budgetKey} <limit>) or ingest with --units 0 if this output cost no metered units. Nothing was consumed or ingested.`, "E_USAGE", EXIT.USAGE);
@@ -193,6 +205,7 @@ export function cmdReconIngest(ctx: CmdCtx): void {
       session: opt(ctx, "session"), task: opt(ctx, "task"),
       notes: parsed.notes.length ? parsed.notes : undefined,
       ...(unitsSpent !== undefined ? { unitsSpent, budgetKey, budgetRemainingAfter } : {}),
+      ...(duplicateNoCharge ? { duplicateNoCharge } : {}),
       ...(via ? { via } : {}),
     };
     runs.push(run);
@@ -201,6 +214,7 @@ export function cmdReconIngest(ctx: CmdCtx): void {
     p.store.recordEvent(parsed.unparsed ? "ReconIngestUnparsed" : "ReconIngested", {
       runId, source, question, queryHash: queryHash.slice(0, 12), format: parsed.format, counts, total: classified.length, rawRef,
       ...(unitsSpent !== undefined ? { unitsSpent, budgetKey, budgetRemainingAfter } : {}),
+      ...(duplicateNoCharge ? { duplicateNoCharge } : {}),
       ...(via ? { via } : {}),
     }, { sessionId: opt(ctx, "session") ?? undefined, taskId: opt(ctx, "task") ?? undefined });
 
@@ -210,6 +224,7 @@ export function cmdReconIngest(ctx: CmdCtx): void {
       total: classified.length, counts, candidates,
       rawRef, rawSha256, ttlDays,
       ...(unitsSpent !== undefined ? { unitsSpent, budgetKey, budgetRemainingAfter } : {}),
+      ...(duplicateNoCharge ? { duplicateNoCharge } : {}),
       ...(via ? { via } : {}),
       next: parsed.unparsed
         ? "Output was stored unparsed (no parser matched); nothing was asserted. Inspect the raw ref or fix the format/source."
@@ -221,6 +236,7 @@ export function cmdReconIngest(ctx: CmdCtx): void {
       for (const [k, v] of Object.entries(counts)) console.log(`- ${k}: ${v}`);
       if (candidates.length) console.log(`New candidates: ${candidates.join(", ")}`);
       console.log(`Run ${runId} recorded (question=${question}, TTL ${ttlDays}d). Raw (redacted) evidence: ${rawRef}`);
+      if (duplicateNoCharge) console.log("Note: this exact output was already charged once; no additional budget units were consumed.");
       if (parsed.unparsed) console.log("WARNING: output stored unparsed — no parser matched; nothing was asserted as fact.");
       for (const n of parsed.notes) console.log(`note: ${n}`);
       console.log(data.next);

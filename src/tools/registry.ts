@@ -356,7 +356,10 @@ function detectInWsl(def: ToolDefinition, env: NodeJS.ProcessEnv, platform: stri
   }
   if (kind !== "executable") return { ...base, found: false, path: null, detail: "env-based services are configured per-location; detection inside WSL is deferred" };
   const exe = def.detection.executables[0];
-  if (!exe || !SAFE_PROBE_TOKEN.test(exe) || !def.detection.versionArgs.every((a) => SAFE_PROBE_TOKEN.test(a) || a.startsWith("-"))) {
+  // The probe script is interpolated into `sh -lc`, so every token must be
+  // inert: no shell metacharacters, no "=" assignments, no ".." segments.
+  const SAFE_VERSION_ARG = /^--?[A-Za-z0-9][A-Za-z0-9._+\-]*$/;
+  if (!exe || !SAFE_PROBE_TOKEN.test(exe) || exe.split("/").includes("..") || !def.detection.versionArgs.every((a) => SAFE_PROBE_TOKEN.test(a) || SAFE_VERSION_ARG.test(a))) {
     return { ...base, found: false, path: null, detail: "unsafe probe spec; skipping remote detection" };
   }
   const args = def.detection.versionArgs.join(" ");
