@@ -16,7 +16,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -67,6 +67,8 @@ jobs:
 
   publish:
     name: publish GitHub Release
+    permissions:
+      contents: write
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-latest
@@ -74,34 +76,81 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
-          merge-multiple: true
-      - name: Merge checksums and verify
+          pattern: release-*
+          merge-multiple: false
+      - name: Verify every platform and assemble release
         shell: bash
         run: |
-          cd artifacts
-          # Each per-target job emitted its own SHA256SUMS (single line for its
-          # archive). Recompute the merged file from the artifacts themselves
-          # and cross-check every line against the per-job manifests.
-          sha256sum tutrex-*.zip tutrex-*.tar.gz > SHA256SUMS
-          sha256sum -c SHA256SUMS
           python3 - <<'PY'
-          import json, pathlib
-          sums = {}
-          for line in pathlib.Path("SHA256SUMS").read_text().splitlines():
-              digest, name = line.split()
-              sums[name] = digest
-          for manifest in pathlib.Path(".").rglob("release-manifest.json"):
-              data = json.loads(manifest.read_text())
-              for rel in data.get("releases", []):
-                  assert sums.get(rel["artifact"]) == rel["sha256"], rel["artifact"]
-          print("all artifact checksums match their release manifests")
+          import datetime, hashlib, json, pathlib, re, shutil
+          root = pathlib.Path("artifacts")
+          out = pathlib.Path("verified-release")
+          expected = {"windows-x64": "zip", "linux-x64": "tar.gz",
+                      "linux-arm64": "tar.gz", "macos-arm64": "tar.gz"}
+
+          def require(condition, message):
+              if not condition:
+                  raise SystemExit(message)
+
+          require({p.name for p in root.iterdir()} ==
+                  {"release-" + target for target in expected},
+                  "Missing or unexpected platform artifact directories")
+          entries, checksums, archives = [], [], []
+          version = commit = None
+          for target, extension in sorted(expected.items()):
+              folder = root / ("release-" + target)
+              manifest = json.loads((folder / "release-manifest.json").read_text())
+              records = manifest.get("releases")
+              require(isinstance(records, list) and len(records) == 1,
+                      f"{target}: expected exactly one manifest entry")
+              record = records[0]
+              require(record.get("product") == "tutrex" and record.get("target") == target,
+                      f"{target}: wrong product or platform")
+              current_version = record.get("version")
+              current_commit = record.get("gitCommit")
+              require(isinstance(current_version, str) and
+                      re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", current_version) is not None,
+                      f"{target}: invalid release version")
+              require(isinstance(current_commit, str) and
+                      re.fullmatch(r"[0-9a-f]{40}", current_commit) is not None,
+                      f"{target}: missing or invalid source commit")
+              version = current_version if version is None else version
+              commit = current_commit if commit is None else commit
+              require(current_version == version and current_commit == commit,
+                      f"{target}: inconsistent version or source commit")
+              name = f"tutrex-{version}-{target}.{extension}"
+              require(record.get("artifact") == name,
+                      f"{target}: unexpected archive name")
+              require({p.name for p in folder.iterdir()} ==
+                      {name, "SHA256SUMS", "release-manifest.json"},
+                      f"{target}: missing or unexpected artifact files")
+              archive = folder / name
+              with archive.open("rb") as stream:
+                  digest = hashlib.file_digest(stream, "sha256").hexdigest()
+              require(record.get("sha256") == digest,
+                      f"{target}: archive does not match independent manifest")
+              require((folder / "SHA256SUMS").read_text().split() == [digest, name],
+                      f"{target}: original checksum does not match archive")
+              entries.append(record)
+              checksums.append(f"{digest}  {name}")
+              archives.append(archive)
+
+          out.mkdir(exist_ok=False)
+          for archive in archives:
+              shutil.copy2(archive, out / archive.name)
+          (out / "SHA256SUMS").write_text("\n".join(checksums) + "\n")
+          (out / "release-manifest.json").write_text(
+              json.dumps({"generatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                          "releases": entries}, indent=2) + "\n")
+          print(f"Verified {len(entries)} platform archives against original manifests")
           PY
-          ls -la
+          cd verified-release
+          sha256sum -c SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/tutrex-*.zip
-            artifacts/tutrex-*.tar.gz
-            artifacts/SHA256SUMS
-            artifacts/release-manifest.json
+            verified-release/tutrex-*.zip
+            verified-release/tutrex-*.tar.gz
+            verified-release/SHA256SUMS
+            verified-release/release-manifest.json
           generate_release_notes: true
