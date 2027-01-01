@@ -115,7 +115,7 @@ Full reference: `docs/CLI_REFERENCE.md`. Architecture: `docs/ARCHITECTURE.md`.
 
 ## Status
 
-Current version: **1.4.0** (`package.json`; see `CHANGELOG.md` for the
+Current version: **1.4.1** (`package.json`; see `CHANGELOG.md` for the
 release history). Each advertised platform's release archive is built and
 clean-room smoke tested in CI and advertised only after passing (evidence
 in `docs/PLATFORM_SUPPORT.md`). No automatic scans, no silent installs,

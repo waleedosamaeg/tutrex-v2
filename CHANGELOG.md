@@ -4,6 +4,8 @@ All notable changes to TUTREX are documented here.
 
 ## [Unreleased]
 
+## [1.4.1] — 2027-01-01
+
 ### Security hardening (scope parser, execution, budgets, approvals, redaction)
 
 - **Strict canonical scope parsing** (`src/scope.ts`): IPv4 acceptance no
