@@ -34,6 +34,18 @@ test("redactSecrets: JSON fields, URL userinfo, presigned signatures, known toke
   assert.match(redactSecrets("GET /a?signature=zzz999888777 HTTP/1.1"), /REDACTED/);
 });
 
+test("redactSecrets: escaped quoted values are entirely masked and JSON remains valid", () => {
+  for (const secret of ['FAKE_FIRST"FAKE_SECOND', 'FAKE_FIRST\\FAKE_SECOND', "FAKE_FIRST'FAKE_SECOND", "FAKE_FIRST\nFAKE_SECOND"]) {
+    assert.deepEqual(JSON.parse(redactSecrets(JSON.stringify({ password: secret, keep: "ok" }))),
+      { password: "[REDACTED]", keep: "ok" });
+  }
+  assert.equal(redactSecrets('password="FAKE_FIRST\\"FAKE_SECOND" keep=ok'), 'password="[REDACTED]" keep=ok');
+  assert.equal(redactSecrets("password='FAKE_FIRST\\'FAKE_SECOND' keep=ok"), "password='[REDACTED]' keep=ok");
+  assert.equal(redactSecrets("{'token':'FAKE_FIRST\\'FAKE_SECOND', 'keep':'ok'}"),
+    "{'token':'[REDACTED]', 'keep':'ok'}");
+  assert.ok(!redactSecrets('password="FAKE_TRUNCATED').includes("FAKE_TRUNCATED"));
+});
+
 test("redactValue: structured secret values redacted whole; structural containers preserved", () => {
   assert.deepEqual(redactValue({ authorization: { status: "granted", declaration: "x" } }), { authorization: { status: "granted", declaration: "x" } });
   assert.deepEqual(redactValue({ token: { value: "abc123secret" } }), { token: "[REDACTED]" });

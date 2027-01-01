@@ -16,6 +16,12 @@ test("event journal: append redacts secrets before persistence", (t) => {
   assert.ok(!journal.includes("supersecrettokenvalue123"), "token leaked into journal export");
   assert.ok(!journal.includes("hunter2secret"), "password leaked into journal export");
   assert.match(journal, /REDACTED/);
+  const quoted = JSON.stringify({ password: 'FAKE_FIRST"FAKE_SECOND', keep: "ok" });
+  const append = runIn(project, ["journal", "append", "--type", "TaskStarted", "--summary", quoted]);
+  assert.equal(append.status, 0, append.stderr);
+  const after = fs.readFileSync(path.join(project.projectDir, ".tutrex", "journal", "execution-log.jsonl"), "utf8");
+  assert.ok(!after.includes("FAKE_FIRST") && !after.includes("FAKE_SECOND"), "escaped secret leaked into journal export");
+
 });
 
 test("checkpoint creates a database backup and updates snapshot", (t) => {
